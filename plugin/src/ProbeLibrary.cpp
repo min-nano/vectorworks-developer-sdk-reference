@@ -221,13 +221,7 @@ namespace vwprobe
 			 true,
 			 {{"result", kStringArgType}}},
 			// 名前に使える文字・長さ。
-			{"VwSdkProbes.Dot",
-			 "VwSdkProbes",
-			 "名前にドット（#335）",
-			 1,
-			 kVLIBScopeUniversal,
-			 true,
-			 {{"result", kStringArgType}}},
+			// "VwSdkProbes.Dot" も外した（Python の vs が実行時に AttributeError。#335 の 5 回目）。
 			// "VwSdkProbes Space"（空白入り）は外した——VS から見える scope で登録すると、Python の
 			// vs が組み立てる `vs.<名前> = vsLibFunc` が SyntaxError になり、Python から
 			// ライブラリルーチンが 1 つも見えなくなった（#335 の 2・3 回目）。
