@@ -336,7 +336,8 @@
 | Windows での挙動 | 未測定（ビルドは通る） | [プラグインモジュール](Plug-in%20Modules.md)の Windows 未測定と同じ |
 
 **issue #335（型・名前・署名）は macOS / VW 2025 でしか測っていない。** issue は VW 2026（mac /
-Windows）を対象にしていたが、測った Mac には VW 2025 しか無かった。次は**未確認**:
+Windows）を対象にしていたが、測った Mac には VW 2025 しか無かった。次は**未確認**で、
+[issue #338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338) に切り出した:
 
 | 確かめること | いまの水準 |
 | --- | --- |
