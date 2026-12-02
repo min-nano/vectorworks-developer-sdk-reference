@@ -227,9 +227,7 @@ jobs:
   # -------------------------------------------------------------------------
   build-mac:
     needs: gather
-    # #335 の間だけ: arm64 ランナーが容量不足でジョブを取らないので、2025 は Intel で組む
-    # （CMAKE_OSX_ARCHITECTURES は arm64 固定なのでクロスコンパイルになる）。
-    runs-on: ${{ inputs.vw_year == '2025' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
 
     env:
       # 版は dispatch の入力 vw_year（push / PR では空なので 2026）。
@@ -286,29 +284,11 @@ jobs:
             -DVW_SDK_DIR="$VW_SDK_DIR" \
             -DVW_BUILD_VERSION="${BUILD_SHA:0:7}" \
             -DVW_BUILD_BRANCH="$VW_BUILD_BRANCH" \
-            -DVW_PROBE_MANIFEST="$GITHUB_WORKSPACE/build-probes/manifest.cmake" \
-            ${{ inputs.vw_year == '2025' && '-DVW_BUILD_TWIN=ON' || '' }}
+            -DVW_PROBE_MANIFEST="$GITHUB_WORKSPACE/build-probes/manifest.cmake"
 
       # 殻は**必ず**通らなければならない（メニューもダイアログも更新もここに入っている）。
       - name: Build the shell
         run: cmake --build build --config Release --target VwSdkProbes --parallel "$(sysctl -n hw.ncpu)"
-
-      # issue #335 の間だけ: 名前の重複を測る 2 つ目のモジュール（plugin/src/twin）。
-      # 2025 のビルドだけで作り、別の成果物 twin-zip にする。**マージの前に外す。**
-      - name: Build the twin (#335)
-        if: inputs.vw_year == '2025'
-        run: |
-          set -euo pipefail
-          cmake --build build --config Release --target VwSdkProbesTwin --parallel "$(sysctl -n hw.ncpu)"
-          codesign --force --deep --sign - build/VwSdkProbesTwin.vwlibrary
-          mkdir -p twin-dist
-          ( cd build && zip -qry "$GITHUB_WORKSPACE/twin-dist/VwSdkProbesTwin.vwlibrary.zip" VwSdkProbesTwin.vwlibrary )
-      - name: Upload the twin (#335)
-        if: inputs.vw_year == '2025'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: twin-zip
-          path: twin-dist
 
       # 本体は**群ごとに 1 本ずつ**。PR の群が 1 つ通らなくても、他の群は配る
       # （scripts/build-payloads.sh。main の群が通らないときだけ落とす）。
