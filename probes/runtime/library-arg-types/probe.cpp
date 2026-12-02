@@ -595,7 +595,9 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			t.args[1].intValue = 1;
 		},
 		false);
-	LatName(probe, "VSOnly", "VwSdkProbes_VSOnly");
+	for (const char* n :
+		 {"VwSdkProbes_Scope0", "VwSdkProbes_Scope1", "VwSdkProbes_Scope2", "VwSdkProbes_Scope255"})
+		LatName(probe, "scope", n);
 	for (const char* n :
 		 {"VwSdkProbes.Dot", "VwSdkProbes Space", "VwSdkProbes_日本語", "VwSdkProbes-Hyphen"})
 		LatName(probe, "文字", n);
@@ -617,7 +619,8 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			"import vs\n"
 			"names = ['VwSdkProbes_Echo','VwSdkProbes_T_Long','VwSdkProbes_VSOnly','Concat',"
 			"'CC_GetSignalData','VwSdkProbes_Who','vwsdkprobes_echo','VwSdkProbes.Dot',"
-			"'VwSdkProbes_NoSuch_335','Layer']\n"
+			"'VwSdkProbes_NoSuch_335','Layer','VwSdkProbes_Scope0','VwSdkProbes_Scope1',"
+			"'VwSdkProbes_Scope2','VwSdkProbes_Scope255']\n"
 			"with open(r'" +
 			out.string() +
 			"', 'w') as f:\n"
@@ -625,7 +628,11 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			"        try:\n"
 			"            f.write(n + '=' + str(vs.VerifyLibraryRoutine(n)) + '\\n')\n"
 			"        except Exception as e:\n"
-			"            f.write(n + '=EXC ' + repr(e) + '\\n')\n";
+			"            f.write(n + '=EXC ' + repr(e) + '\\n')\n"
+			"    try:\n"
+			"        f.write('vs.Concat=' + repr(vs.Concat('a', 'b')) + '\\n')\n"
+			"    except Exception as e:\n"
+			"        f.write('vs.Concat=EXC ' + repr(e) + '\\n')\n";
 		VCOMPtr<VectorWorks::Scripting::IPythonScriptEngine> py(
 			VectorWorks::Scripting::IID_PythonScriptEngine);
 		if (!py)
