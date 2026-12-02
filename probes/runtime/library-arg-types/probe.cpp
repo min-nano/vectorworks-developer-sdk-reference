@@ -294,39 +294,48 @@ namespace
 				[](PluginLibraryArgTable& t)
 				{
 					t.args[0].argType = kPointArgType;
-					t.args[0].ptValue = {100, 200};
+					t.args[0].ptValue.x = 100;
+					t.args[0].ptValue.y = 200;
 					t.args[1].argType = kGlobalPointVarArgType;
 					t.args[2].argType = kGlobalPointInOutArgType;
-					t.args[2].ptValue = {3, 4};
+					t.args[2].ptValue.x = 3;
+					t.args[2].ptValue.y = 4;
 				});
 		LatCall(probe, tag + " GlobalPoint", "VwSdkProbes_T_GlobalPoint",
 				[](PluginLibraryArgTable& t)
 				{
 					t.args[0].argType = kGlobalPointArgType;
-					t.args[0].ptValue = {100, 200};
+					t.args[0].ptValue.x = 100;
+					t.args[0].ptValue.y = 200;
 					t.args[1].argType = kGlobalPointVarArgType;
 					t.args[2].argType = kGlobalPointInOutArgType;
-					t.args[2].ptValue = {3, 4};
+					t.args[2].ptValue.x = 3;
+					t.args[2].ptValue.y = 4;
 				});
 		LatCall(probe, tag + " 3DPoint", "VwSdkProbes_T_3DPoint",
 				[](PluginLibraryArgTable& t)
 				{
 					t.args[0].argType = k3DPointArgType;
-					t.args[0].pt3Value = {10, 20, 30};
+					t.args[0].pt3Value.x = 10;
+					t.args[0].pt3Value.y = 20;
+					t.args[0].pt3Value.z = 30;
 					t.args[1].argType = k3DPointVarArgType;
 				});
 		LatCall(probe, tag + " PointRec", "VwSdkProbes_T_PointRec",
 				[](PluginLibraryArgTable& t)
 				{
 					t.args[0].argType = kPointRecArgType;
-					t.args[0].ptValue = {100, 200};
+					t.args[0].ptValue.x = 100;
+					t.args[0].ptValue.y = 200;
 					t.args[1].argType = kPointRecVarArgType;
 				});
 		LatCall(probe, tag + " Point3DRec", "VwSdkProbes_T_Point3DRec",
 				[](PluginLibraryArgTable& t)
 				{
 					t.args[0].argType = kPoint3DRecArgType;
-					t.args[0].pt3Value = {10, 20, 30};
+					t.args[0].pt3Value.x = 10;
+					t.args[0].pt3Value.y = 20;
+					t.args[0].pt3Value.z = 30;
 					t.args[1].argType = kPoint3DRecVarArgType;
 				});
 	}
@@ -455,10 +464,14 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			[](PluginLibraryArgTable& t)
 			{
 				t.args[0].argType = kVectorArgType;
-				t.args[0].vecValue = {0.6, 0.8, 0};
+				t.args[0].vecValue.x = 0.6;
+				t.args[0].vecValue.y = 0.8;
+				t.args[0].vecValue.z = 0;
 				t.args[1].argType = kVectorVarArgType;
 				t.args[2].argType = kVectorInOutArgType;
-				t.args[2].vecValue = {1, 2, 3};
+				t.args[2].vecValue.x = 1;
+				t.args[2].vecValue.y = 2;
+				t.args[2].vecValue.z = 3;
 			});
 	LatCall(probe, "Color", "VwSdkProbes_T_Color",
 			[](PluginLibraryArgTable& t)
