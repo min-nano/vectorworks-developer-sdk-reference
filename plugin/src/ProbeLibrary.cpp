@@ -217,7 +217,7 @@ namespace vwprobe
 			 "VwSdkProbes",
 			 "kVLIBScopeNemetschekOnly（#335）",
 			 1,
-			 kVLIBScopeNemetschekOnly,
+			 static_cast<Sint8>(kVLIBScopeNemetschekOnly) /* fScope は Sint8 */,
 			 true,
 			 {{"result", kStringArgType}}},
 			// 名前に使える文字・長さ。
