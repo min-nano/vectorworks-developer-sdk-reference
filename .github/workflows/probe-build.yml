@@ -65,7 +65,8 @@ name: Probe plug-in
 # "probe build (open PR + main)" も後続として認める——open な PR を全部載せるので）。
 run-name: >-
   probe build (${{ github.event_name == 'push' && 'open PR + '
-  || (inputs.prs && format('PR {0} + ', inputs.prs) || '') }}${{ github.ref_name }})
+  || (inputs.prs && format('PR {0} + ', inputs.prs) || '') }}${{ github.ref_name }})${{
+  inputs.vw_year == '2025' && ' [vw2025]' || '' }}
 
 on:
   workflow_dispatch:
@@ -80,6 +81,17 @@ on:
         description: "同居させる PR 番号（カンマ区切り。空なら main のプローブだけ＝open な PR の群は外れる）"
         required: false
         type: string
+      vw_year:
+        # **2025 は公開しない（成果物だけ）。** 転がりタグ probes は 2026 用の 1 つだけで、
+        # 自動アップデート（plugin/scripts/vw-probes-update.*）もそれを取りに行く。2025 の
+        # ビルドで上書きすると、2026 の実機が版の合わないプラグインへ入れ替わってしまう。
+        # 2025 の成果物は run の `vwlibrary-zip`（mac のみ）を手で入れる
+        # （plugin/README.md「Vectorworks 2025 で確かめるとき」）。
+        description: "SDK の版（2026 は公開まで。2025 は mac の成果物だけを作り、公開しない）"
+        required: false
+        type: choice
+        options: ["2026", "2025"]
+        default: "2026"
   push:
     branches: [main]
     paths:
@@ -132,7 +144,9 @@ permissions:
 # **転がりタグ `probes` の取り合い**になる（後に終わったほうが勝つので、古い顔ぶれが
 # 最後に公開されうる）ため採らない。
 concurrency:
-  group: probe-build-${{ github.ref }}
+  # 2025 のビルドは公開しないので、2026 の待ち行列（転がりタグを奪い合う側）と分ける
+  # ——同じグループに入ると、2026 の待機中のビルドを奪いうる（上の NOTE）。
+  group: probe-build-${{ github.ref }}${{ inputs.vw_year == '2025' && '-vw2025' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -216,11 +230,12 @@ jobs:
     runs-on: macos-15
 
     env:
-      VW_SDK_URL: https://release.vectorworks.net/latest/Vectorworks/2026-NNA-eng-mac-SDK.zip
+      # 版は dispatch の入力 vw_year（push / PR では空なので 2026）。
+      VW_SDK_URL: https://release.vectorworks.net/latest/Vectorworks/${{ inputs.vw_year || '2026' }}-NNA-eng-mac-SDK.zip
       VW_SDK_DIR: ${{ github.workspace }}/vw-sdk-plugin
       # ヘッダだけの ci-debug 用キャッシュとは**別のキー**（中身が違う。Lib と Tools を含む）。
       # キャッシュキーの前半。後半は配布中の SDK の版（ETag）で、scripts/vw-sdk-cache-key.sh が付ける。
-      VW_SDK_CACHE_PREFIX: vw-sdk-2026-NNA-mac-plugin
+      VW_SDK_CACHE_PREFIX: vw-sdk-${{ inputs.vw_year || '2026' }}-NNA-mac-plugin
       VW_SDK_PARTS: plugin
       BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       VW_BUILD_BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -396,6 +411,8 @@ jobs:
   # -------------------------------------------------------------------------
   build-windows:
     needs: gather
+    # 2025 は mac だけ（公開しないので、Windows の成果物を待つ相手が居ない）。
+    if: inputs.vw_year != '2025'
     runs-on: windows-latest
 
     env:
@@ -540,7 +557,9 @@ jobs:
   # （PR の役目はコンパイルが通ることの確認だけ）。
   release:
     needs: [gather, build-mac, build-windows]
-    if: github.event_name != 'pull_request'
+    # 2025 のビルドは公開しない（上の inputs.vw_year）。build-windows も飛ばしているので、
+    # この条件が無くても needs で飛ぶが、意図をここに書いておく。
+    if: github.event_name != 'pull_request' && inputs.vw_year != '2025'
     runs-on: ubuntu-latest
 
     permissions:

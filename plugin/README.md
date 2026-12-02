@@ -726,6 +726,35 @@ Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・�
   定義する。** 本体も libVWSDK.a を自分でリンクするので必要（Findings に理由と実際の
   リンクエラー）。
 
+## Vectorworks 2025 で確かめるとき（mac）
+
+公開ビルド（転がりタグ `probes`）は **Vectorworks 2026 用だけ**である。2025 しか入っていない
+Mac で測るときは、"Probe plug-in" を入力 **`vw_year: 2025`** で dispatch し、run の成果物
+**`vwlibrary-zip`** を手で入れる（[#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
+
+- **2025 のビルドは公開しない。** 転がりタグは 1 つで、2026 の実機の自動アップデートもそれを
+  取りに行くので、上書きすると版の合わないプラグインへ入れ替わってしまう。mac だけを作り、
+  待ち行列も 2026 と分けてある（`.github/workflows/probe-build.yml`）。
+- **手元（Command Line Tools）では 2025 の SDK をビルドできない**——2025 の mac の SDK の
+  ヘッダは clang 19 以降で止まる（`Kernel/Base/TypesArray.h` の `TXGenericArray<T>::SetSize`）。
+  CI は Xcode 16.2 で組むので通る。
+- 調査中の PR のプローブや殻の直しを載せるなら、**そのブランチを `ref` に** dispatch する
+  （ワークフローはその ref のものが使われ、集約はその木の `probes/runtime/` を群 `main` として拾う）。
+
+```bash
+gh workflow run probe-build.yml --ref <ブランチ> -f vw_year=2025
+gh run download <run id> -n vwlibrary-zip -D <置き場>
+# Vectorworks 2025 を終了してから
+ditto -x -k <置き場>/VwSdkProbes.vwlibrary.zip "$HOME/Library/Application Support/Vectorworks/2025/Plug-ins"
+```
+
+- zip は runner 上で作ったもの（実行権限とアドホック署名が残る）なので、`codesign` し直さずに
+  そのまま入れてよい（素のファイルの成果物 `VwSdkProbes-mac` は使わない。上記「Upload the
+  plug-in files」のコメント）。
+- **MCP ブリッジはそのまま使える**（スプールは版に依らない）。ただし `vw_install` /
+  `vw_update` / ピッカー先頭の入れ替えは**公開ビルド（2026）を取りに行く**ので使わない。
+  `vw_launch` の既定も 2026 なので、Vectorworks 2025 は人に起動してもらうか `open -a` で起動する。
+
 ## ローカルでビルドする
 
 ```bash
