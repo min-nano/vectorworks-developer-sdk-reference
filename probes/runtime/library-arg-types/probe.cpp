@@ -595,6 +595,16 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			t.args[1].intValue = 1;
 		},
 		false);
+	// CallPluginLibrary の第 3 引数 status を変えて scope 2 / 255 を呼ぶ。
+	for (const char* n : {"VwSdkProbes_Scope2", "VwSdkProbes_Scope255"})
+		for (Sint32 status : {1, 2, 3, 255, -1})
+		{
+			VWPluginLibraryArgTable table;
+			PluginLibraryArgTable* raw = table;
+			const bool ok = gSDK->CallPluginLibrary(TXString(n), raw, status);
+			probe.log(std::string("[status] ") + n + " status=" + std::to_string(status) +
+					  " ok=" + (ok ? "true" : "false") + " r " + LatDescribe(raw->functionResult));
+		}
 	for (const char* n :
 		 {"VwSdkProbes_Scope0", "VwSdkProbes_Scope1", "VwSdkProbes_Scope2", "VwSdkProbes_Scope255"})
 		LatName(probe, "scope", n);
@@ -629,6 +639,12 @@ VW_PROBE("library-arg-types", "ライブラリ呼び出しの型と名前", "型
 			"            f.write(n + '=' + str(vs.VerifyLibraryRoutine(n)) + '\\n')\n"
 			"        except Exception as e:\n"
 			"            f.write(n + '=EXC ' + repr(e) + '\\n')\n"
+			"    for n in ['VwSdkProbes_Echo', 'VwSdkProbes_Scope1', 'VwSdkProbes_T_Long']:\n"
+			"        f.write('hasattr ' + n + '=' + str(hasattr(vs, n)) + '\\n')\n"
+			"    try:\n"
+			"        f.write('vs.VwSdkProbes_Echo=' + repr(vs.VwSdkProbes_Echo('py')) + '\\n')\n"
+			"    except Exception as e:\n"
+			"        f.write('vs.VwSdkProbes_Echo=EXC ' + repr(e) + '\\n')\n"
 			"    try:\n"
 			"        f.write('vs.Concat=' + repr(vs.Concat('a', 'b')) + '\\n')\n"
 			"    except Exception as e:\n"
