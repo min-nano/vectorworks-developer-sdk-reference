@@ -227,7 +227,9 @@ jobs:
   # -------------------------------------------------------------------------
   build-mac:
     needs: gather
-    runs-on: macos-15
+    # #335 の間だけ: arm64 ランナーが容量不足でジョブを取らないので、2025 は Intel で組む
+    # （CMAKE_OSX_ARCHITECTURES は arm64 固定なのでクロスコンパイルになる）。
+    runs-on: ${{ inputs.vw_year == '2025' && 'macos-15-intel' || 'macos-15' }}
 
     env:
       # 版は dispatch の入力 vw_year（push / PR では空なので 2026）。
