@@ -270,6 +270,7 @@ set(VW_PLUGIN_SOURCES
 	src/ModuleMain.cpp
 	src/ProbeMenu.cpp
 	src/ProbeLibrary.cpp
+	src/ProbeLibraryTypes.cpp
 	src/Update.cpp
 	src/Feedback.cpp
 	src/BundledScript.cpp
@@ -526,6 +527,58 @@ if(EXISTS "${VW_BUILDVWR}")
 				"VWR_MODE=Release" "VWR_7ZCMD=${VW_BUILDVWR_7Z}" "${VW_BUILDVWR}"
 			VERBATIM
 			COMMENT "Packaging ${VW_PLUGIN_NAME}.vwr resource next to the module")
+	endif()
+endif()
+
+# --- 調査の間だけの 2 つ目のモジュール（VwSdkProbesTwin。issue #335）---------------
+# 殻と同じ名前のプラグインライブラリルーチンを登録し、名前が重なったときの振る舞いを測る
+# （plugin/src/twin/TwinMain.cpp）。**既定では作らない**——配る zip には入れず、手で
+# Plug-ins へ置いて測る。mac だけ。**マージの前に外す。**
+option(VW_BUILD_TWIN "調査用の 2 つ目のモジュール VwSdkProbesTwin を作る（#335）" OFF)
+if(VW_BUILD_TWIN AND APPLE)
+	set(twin VwSdkProbesTwin)
+	set(twin_sources src/twin/TwinMain.cpp)
+	add_library(${twin} MODULE ${twin_sources})
+	target_include_directories(
+		${twin}
+		PRIVATE "${VW_SDK_INCLUDE}"
+				"${VW_SDK_INCLUDE}/Kernel"
+				"${VW_SDK_INCLUDE}/Interfaces"
+				"${VW_SDK_INCLUDE}/VWMM"
+				"${VW_SDK_INCLUDE}/OnlyMac"
+				"${CMAKE_CURRENT_SOURCE_DIR}/src")
+	target_compile_definitions(${twin} PRIVATE RELEASE_BLD=1)
+	set_source_files_properties(${twin_sources} TARGET_DIRECTORY ${twin} PROPERTIES LANGUAGE OBJCXX)
+	set(VW_BUNDLE_NAME "${twin}")
+	set(twin_plist "${CMAKE_CURRENT_BINARY_DIR}/${twin}-Info.plist")
+	set(VW_BUNDLE_ID_SAVED "${VW_BUNDLE_ID}")
+	set(VW_BUNDLE_ID "io.github.min-nano.VwSdkProbesTwin")
+	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/Module-Info.plist.in" "${twin_plist}")
+	set(VW_BUNDLE_ID "${VW_BUNDLE_ID_SAVED}")
+	set_target_properties(
+		${twin}
+		PROPERTIES CXX_STANDARD 20
+				   OBJCXX_STANDARD 20
+				   OBJCXX_STANDARD_REQUIRED ON
+				   BUNDLE TRUE
+				   BUNDLE_EXTENSION "vwlibrary"
+				   MACOSX_BUNDLE_INFO_PLIST "${twin_plist}")
+	target_compile_options(${twin} PRIVATE -stdlib=libc++ -Wno-deprecated-declarations)
+	target_link_libraries(
+		${twin} PRIVATE "${VW_SDK_LIB}/libVWSDK.a" "-F${VW_SDK_LIB}" "-framework VWMM"
+						"-framework Carbon" "-framework Cocoa")
+	target_precompile_headers(${twin} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/PluginPrefix.h")
+	if(EXISTS "${VW_BUILDVWR}")
+		# 殻と同じ文字列リソースを twin の名前で固める（DefaultPluginVWRIdentifier が引く）。
+		add_custom_command(
+			TARGET ${twin}
+			POST_BUILD
+			COMMAND "${CMAKE_COMMAND}" -E make_directory
+					"$<TARGET_BUNDLE_CONTENT_DIR:${twin}>/Resources"
+			COMMAND "${CMAKE_COMMAND}" -E env "VWR_INPUT=${vwr_src}"
+					"VWR_OUTPUT=$<TARGET_BUNDLE_CONTENT_DIR:${twin}>/Resources/${twin}.vwr"
+					"VWR_MODE=Release" "${VW_BUILDVWR}"
+			VERBATIM)
 	endif()
 endif()
 

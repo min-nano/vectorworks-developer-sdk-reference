@@ -37,6 +37,8 @@
 
 #include "VectorworksSDK.h"
 
+#include <string>
+
 namespace vwprobe
 {
 	using namespace VWFC::PluginSupport;
@@ -49,6 +51,25 @@ namespace vwprobe
 	constexpr const char* kLibEchoName = "VwSdkProbes_Echo";
 	constexpr const char* kLibSumName = "VwSdkProbes_Sum";
 	constexpr const char* kLibOutName = "VwSdkProbes_Out";
+
+	// ---- issue #335（調査の間だけ。マージの前に外す）----
+	constexpr const char* kLibTraceName = "VwSdkProbes_Trace";
+	constexpr const char* kLibGetLongName = "VwSdkProbes_GetLong";
+	constexpr const char* kLibGetRealName = "VwSdkProbes_GetReal";
+	constexpr const char* kLibGetStringName = "VwSdkProbes_GetString";
+	constexpr const char* kLibInstanceName = "VwSdkProbes_Instance";
+	constexpr const char* kLibWhoName = "VwSdkProbes_Who";
+	constexpr const char* kLibDupSameName = "VwSdkProbes_DupSame";
+	// 長さ 63 / 64 / 255 / 300 の名前（"VwSdkProbes_L" の後ろを x で埋める）。
+	constexpr const char* kLibLong63 =
+		"VwSdkProbes_L63xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+	constexpr const char* kLibLong64 =
+		"VwSdkProbes_L64xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+	extern const char* const kLibLong255;
+	extern const char* const kLibLong300;
+
+	// 拡張機能の実体の報告（"count=.. this=.. as_iface=.."）。
+	std::string InstanceReport();
 
 	// 登録する関数の表。**`fName == nullptr` で終端**する約束
 	// （`VWExtensionVSFunctions::GetFunctionsCount` が nullptr まで数える）。

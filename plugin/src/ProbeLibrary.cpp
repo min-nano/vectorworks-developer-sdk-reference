@@ -8,12 +8,24 @@
 
 #include "BuildConfig.h"
 #include "ProbeLibrary.h"
+#include "ProbeLibraryTypes.h"
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 namespace vwprobe
 {
+	// issue #335: 長さ 255 / 300 の名前。表（kFunctions）より**前**に定義する（同じ翻訳単位の
+	// 静的初期化は定義の順）。
+	namespace
+	{
+		const std::string kLong255Storage = "VwSdkProbes_L255" + std::string(255 - 16, 'x');
+		const std::string kLong300Storage = "VwSdkProbes_L300" + std::string(300 - 16, 'x');
+	} // namespace
+	const char* const kLibLong255 = kLong255Storage.c_str();
+	const char* const kLibLong300 = kLong300Storage.c_str();
+
 	namespace
 	{
 		// TXString → std::string（UTF-8）。`operator const char*` が UTF-8 を返す。
@@ -56,6 +68,195 @@ namespace vwprobe
 			  {"outText", kStringVarArgType},
 			  {"outCount", kLongVarArgType},
 			  {"result", kBooleanArgType}}},
+
+		// ---- issue #335（調査の間だけ。マージの前に外す）---------------------
+		// 型ごとの往復。どれも Typed が受ける（ProbeLibraryTypes.h）。**scope は
+		// kVLIBScopeSDKOnly**——cli の提供者と同じ登録の仕方で測る。
+#define VWPROBE_T(name, ...)                                                                       \
+	{                                                                                              \
+		"VwSdkProbes_T_" name, "VwSdkProbes", "型の往復（#335）", 1, kVLIBScopeSDKOnly, true,      \
+		{                                                                                          \
+			__VA_ARGS__                                                                            \
+		}                                                                                          \
+	}
+			VWPROBE_T("Integer", {"in", kIntegerArgType}, {"out", kIntegerVarArgType},
+					  {"io", kIntegerInOutArgType}, {"result", kIntegerArgType}),
+			VWPROBE_T("Long", {"in", kLongArgType}, {"out", kLongVarArgType},
+					  {"io", kLongInOutArgType}, {"result", kLongArgType}),
+			VWPROBE_T("Real", {"in", kRealArgType}, {"out", kRealVarArgType},
+					  {"io", kRealInOutArgType}, {"result", kRealArgType}),
+			VWPROBE_T("Boolean", {"in", kBooleanArgType}, {"out", kBooleanVarArgType},
+					  {"io", kBooleanInOutArgType}, {"result", kBooleanArgType}),
+			VWPROBE_T("String", {"in", kStringArgType}, {"out", kStringVarArgType},
+					  {"io", kStringInOutArgType}, {"result", kStringArgType}),
+			VWPROBE_T("DynChar", {"in", kCharDynarrayArgType}, {"out", kCharDynarrayVarArgType},
+					  {"io", kCharDynarrayInOutArgType}, {"result", kCharDynarrayArgType}),
+			VWPROBE_T("Angle", {"in", kAngleArgType}, {"result", kAngleArgType}),
+			VWPROBE_T("Distance", {"in", kDistanceArgType}, {"result", kDistanceArgType}),
+			VWPROBE_T("Point", {"in", kPointArgType}, {"out", kGlobalPointVarArgType},
+					  {"io", kGlobalPointInOutArgType}, {"result", kPointArgType}),
+			VWPROBE_T("GlobalPoint", {"in", kGlobalPointArgType}, {"out", kGlobalPointVarArgType},
+					  {"io", kGlobalPointInOutArgType}, {"result", kGlobalPointArgType}),
+			VWPROBE_T("3DPoint", {"in", k3DPointArgType}, {"out", k3DPointVarArgType},
+					  {"result", k3DPointArgType}),
+			VWPROBE_T("Vector", {"in", kVectorArgType}, {"out", kVectorVarArgType},
+					  {"io", kVectorInOutArgType}, {"result", kVectorArgType}),
+			VWPROBE_T("Color", {"in", kColorArgType}, {"out", kColorVarArgType},
+					  {"result", kColorArgType}),
+			VWPROBE_T("RGBColor", {"in", kRGBColorRecArgType}, {"out", kRGBColorRecVarArgType},
+					  {"result", kRGBColorRecArgType}),
+			VWPROBE_T("PointRec", {"in", kPointRecArgType}, {"out", kPointRecVarArgType},
+					  {"result", kPointRecArgType}),
+			VWPROBE_T("Point3DRec", {"in", kPoint3DRecArgType}, {"out", kPoint3DRecVarArgType},
+					  {"result", kPoint3DRecArgType}),
+			VWPROBE_T("Char", {"in", kCharArgType}, {"out", kCharVarArgType},
+					  {"result", kCharArgType}),
+			VWPROBE_T("Handle", {"in", kHandleArgType}, {"out", kHandleVarArgType},
+					  {"io", kHandleInOutArgType}, {"result", kHandleArgType}),
+#undef VWPROBE_T
+			{kLibTraceName,
+			 "VwSdkProbes",
+			 "直前の型の往復の記録（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kCharDynarrayArgType}}},
+			// 宣言と違う型を VWFC の getter で読む（呼ばれた側が型を確かめない場合）。
+			{kLibGetLongName,
+			 "VwSdkProbes",
+			 "GetArgLong で読んで返す（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"a", kLongArgType}, {"result", kLongArgType}}},
+			{kLibGetRealName,
+			 "VwSdkProbes",
+			 "GetArgReal で読んで返す（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"a", kRealArgType}, {"result", kRealArgType}}},
+			{kLibGetStringName,
+			 "VwSdkProbes",
+			 "GetArgString で読んで返す（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"s", kStringArgType}, {"result", kStringArgType}}},
+			// 呼ばれた拡張機能の実体（GS_VWQueryInterface で得たものと比べる）。
+			{kLibInstanceName,
+			 "VwSdkProbes",
+			 "拡張機能の実体の番地と作られた数（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			// 名前の重複。Who は twin（plugin/src/twin）も同じ名前で登録する。
+			{kLibWhoName,
+			 "VwSdkProbes",
+			 "どのモジュールが呼ばれたか（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibDupSameName,
+			 "VwSdkProbes",
+			 "同じモジュールで 2 回登録（1 本目。#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibDupSameName,
+			 "VwSdkProbes",
+			 "同じモジュールで 2 回登録（2 本目。#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			// 内蔵の VectorScript 関数と同じ名前（SDKOnly なので VS からは見えないはず）。
+			{"Concat",
+			 "VwSdkProbes",
+			 "内蔵の VS 関数と同じ名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			// 内蔵のライブラリルーチンと同じ名前（VWPluginLibraryRoutines.p に載っているもの）。
+			{"CC_GetSignalData",
+			 "VwSdkProbes",
+			 "内蔵のライブラリルーチンと同じ名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"signal", kStringArgType},
+			  {"col_index", kIntegerArgType},
+			  {"result", kStringArgType}}},
+			// VS だけに許したもの（SDK から呼べないはず）。
+			{"VwSdkProbes_VSOnly",
+			 "VwSdkProbes",
+			 "kVLIBScopeVSOnly（#335）",
+			 1,
+			 kVLIBScopeVSOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			// 名前に使える文字・長さ。
+			{"VwSdkProbes.Dot",
+			 "VwSdkProbes",
+			 "名前にドット（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{"VwSdkProbes Space",
+			 "VwSdkProbes",
+			 "名前に空白（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{"VwSdkProbes_日本語",
+			 "VwSdkProbes",
+			 "名前に日本語（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{"VwSdkProbes-Hyphen",
+			 "VwSdkProbes",
+			 "名前にハイフン（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibLong63,
+			 "VwSdkProbes",
+			 "63 文字の名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibLong64,
+			 "VwSdkProbes",
+			 "64 文字の名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibLong255,
+			 "VwSdkProbes",
+			 "255 文字の名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+			{kLibLong300,
+			 "VwSdkProbes",
+			 "300 文字の名前（#335）",
+			 1,
+			 kVLIBScopeSDKOnly,
+			 true,
+			 {{"result", kStringArgType}}},
+
 			{nullptr, nullptr, nullptr, 0, kVLIBScopeUniversal, false, {}},
 		};
 
@@ -87,6 +288,30 @@ namespace vwprobe
 			Sum(argTable);
 		else if (std::strcmp(name, kLibOutName) == 0)
 			Out(argTable);
+		// ---- issue #335（調査の間だけ）----
+		else if (std::strncmp(name, "VwSdkProbes_T_", 14) == 0)
+			libtypes::Typed(argTable);
+		else if (std::strcmp(name, kLibTraceName) == 0)
+			libtypes::Trace(argTable);
+		else if (std::strcmp(name, kLibGetLongName) == 0)
+			argTable.GetResult().SetArgLong(argTable.GetArgument(0).GetArgLong());
+		else if (std::strcmp(name, kLibGetRealName) == 0)
+			argTable.GetResult().SetArgReal(argTable.GetArgument(0).GetArgReal());
+		else if (std::strcmp(name, kLibGetStringName) == 0)
+			argTable.GetResult().SetArgString(argTable.GetArgument(0).GetArgString());
+		else if (std::strcmp(name, kLibInstanceName) == 0)
+			argTable.GetResult().SetArgString(TXString(InstanceReport().c_str()));
+		else if (std::strcmp(name, kLibWhoName) == 0)
+			argTable.GetResult().SetArgString(TXString(("shell:" + ThisModulePath()).c_str()));
+		else if (std::strcmp(name, kLibDupSameName) == 0)
+			argTable.GetResult().SetArgString(
+				TXString(("dup-same selector=" + std::to_string(routineSelector)).c_str()));
+		else
+			// 名前の文字・長さ・内蔵と重ねたもの: 自分の名前（と選択子）を返す。
+			argTable.GetResult().SetArgString(
+				TXString(("VwSdkProbes:" + std::string(name) +
+						  " selector=" + std::to_string(routineSelector))
+							 .c_str()));
 	}
 
 	void CProbeLibraryRoutine::Echo(VWPluginLibraryArgTable& argTable)
@@ -124,9 +349,29 @@ namespace vwprobe
 	CProbeLibrary_EventSink::~CProbeLibrary_EventSink() = default;
 
 	// -----------------------------------------------------------------------
+	// issue #335: 拡張機能の実体がいくつ作られ、どれが呼ばれているか。
+	namespace
+	{
+		int gInstanceCount = 0;
+		const void* gLastThis = nullptr;
+		const void* gLastAsInterface = nullptr;
+	} // namespace
+
+	std::string InstanceReport()
+	{
+		char buf[160];
+		std::snprintf(buf, sizeof(buf), "count=%d this=%p as_iface=%p", gInstanceCount, gLastThis,
+					  gLastAsInterface);
+		return buf;
+	}
+
 	CExtProbeLibrary::CExtProbeLibrary(CallBackPtr cbp)
 		: VWExtensionVSFunctions(cbp, vwprobe::libraryDef())
 	{
+		++gInstanceCount;
+		gLastThis = this;
+		gLastAsInterface = static_cast<IVWUnknown*>(
+			static_cast<VectorWorks::Extension::IExtensionVSFunctions*>(this));
 	}
 
 	CExtProbeLibrary::~CExtProbeLibrary() = default;
