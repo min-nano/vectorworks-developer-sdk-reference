@@ -228,13 +228,9 @@ namespace vwprobe
 			 kVLIBScopeUniversal,
 			 true,
 			 {{"result", kStringArgType}}},
-			{"VwSdkProbes Space",
-			 "VwSdkProbes",
-			 "名前に空白（#335）",
-			 1,
-			 kVLIBScopeUniversal,
-			 true,
-			 {{"result", kStringArgType}}},
+			// "VwSdkProbes Space"（空白入り）は外した——VS から見える scope で登録すると、Python の
+			// vs が組み立てる `vs.<名前> = vsLibFunc` が SyntaxError になり、Python から
+			// ライブラリルーチンが 1 つも見えなくなった（#335 の 2・3 回目）。
 			{"VwSdkProbes_日本語",
 			 "VwSdkProbes",
 			 "名前に日本語（#335）",
