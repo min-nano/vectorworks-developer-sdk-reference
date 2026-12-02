@@ -374,6 +374,7 @@ namespace vwprobe
 	namespace
 	{
 		int gInstanceCount = 0;
+		int gDestroyedCount = 0;
 		const void* gLastThis = nullptr;
 		const void* gLastAsInterface = nullptr;
 	} // namespace
@@ -381,8 +382,8 @@ namespace vwprobe
 	std::string InstanceReport()
 	{
 		char buf[160];
-		std::snprintf(buf, sizeof(buf), "count=%d this=%p as_iface=%p", gInstanceCount, gLastThis,
-					  gLastAsInterface);
+		std::snprintf(buf, sizeof(buf), "count=%d destroyed=%d this=%p as_iface=%p", gInstanceCount,
+					  gDestroyedCount, gLastThis, gLastAsInterface);
 		return buf;
 	}
 
@@ -395,7 +396,10 @@ namespace vwprobe
 			static_cast<VectorWorks::Extension::IExtensionVSFunctions*>(this));
 	}
 
-	CExtProbeLibrary::~CExtProbeLibrary() = default;
+	CExtProbeLibrary::~CExtProbeLibrary()
+	{
+		++gDestroyedCount;
+	}
 
 	Uint32 CExtProbeLibrary::Initialize()
 	{
