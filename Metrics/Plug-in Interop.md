@@ -7,13 +7,21 @@
 > ここには計測の手順と結果だけを置く。結論・解釈は Findings にある。
 
 [issue #217](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/217)・
-[issue #233](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/233) の調査。
+[issue #233](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/233)・
+[issue #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335) の調査。
 
 ## 測った環境
 
 - **#217**: macOS / VW 2026 / Apple Silicon。実機確認プラグイン（VwSdkProbes）の、呼ぶ側を
   入れ替わる本体（`.vwpayload`）・呼ばれる側を殻（`.vwlibrary`）に置いた（プローブ全体で 0.19 秒）。
 - **#233**: VW 2026。mac / Windows（[PR #237](https://github.com/min-nano/vectorworks-developer-sdk-reference/pull/237)）。
+- **#335**: **macOS / VW 2025**（30.8.0 (841679)）/ Apple Silicon / 2026-12-02。この Mac には VW 2025
+  しか無いので、"Probe plug-in" を `vw_year=2025` で dispatch した成果物を手で入れた（CI は Xcode 16.2・
+  2025 の SDK。arm64 ランナーが容量不足で取れず、Intel ランナーでクロスコンパイルした回がある）。
+  呼ぶ側はプローブ（本体）、呼ばれる側は殻（調査の間だけ型ごとのルーチンを足した）と、2 つ目の
+  モジュール VwSdkProbesTwin（同じ名前のルーチンを登録する）。プローブは MCP ブリッジの
+  `vw_run_probe` で走らせた——**殻の `CFRunLoopTimer` の刻みの中から**の呼び出しである。
+  殻を 6 回作り直して 6 周した（下記「#335 の周回」）。
 
 ## 1. `ISDK::CallPluginLibrary` — プラグインライブラリルーチンを名前で呼ぶ
 
@@ -355,3 +363,221 @@ enum { doSelector0 = 0, doSelector1 = 1, ..., doSelector9 = 9 };
 `CFRunLoopTimer` を `kCFRunLoopCommonModes` に仕掛け、その刻みの中から
 `CallPluginLibrary("VwSdkProbes_Echo", …)` を呼んだところ、**戻り値 `true`・結果欄に
 `"echo:from-timer"`** が返った（macOS / VW 2026）。
+
+## #335: 型ごとの受け渡し・名前の重複・登録されたシグネチャ（VW 2025 / macOS）
+
+### 道具立て
+
+- **呼ばれる側（殻）**: `VwSdkProbes_T_<型>` を型ごとに登録した（`(in: T; VAR out: TVar; VAR io: TInOut): T`。
+  `InOut` の無い型は `in` / `out` だけ）。実装は全部同じで、**VWFC の getter を使わず生の
+  `PluginLibraryArgTable` を `argType` で読み分け**、届いた型と値を記録してから次のとおり書き戻す
+  （記録は `VwSdkProbes_Trace(): DYNARRAY OF CHAR` で読み出す）。
+
+  | 族 | 出力 `out` = f(入力) | 入出力 `io` = g(自分) | 戻り値 |
+  | --- | --- | --- | --- |
+  | 整数・長整数・色番号（`intValue` / `longValue`） | +1 | +10 | 入力を共用体ごと写す（型も入力の `argType`） |
+  | 実数・角度・距離（`realValue`） | ×2 | +0.5 | 同上 |
+  | 真偽 | 否定 | 否定 | 同上 |
+  | 文字（`charValue`） | +1 | +1 | 同上 |
+  | 文字列（`strValue`） | `"out:"` を前に | `"!"` を後ろに | 同上 |
+  | 2 次元の点（`ptValue`） | (x+1, y+2) | (x×2, y×2) | 同上 |
+  | 3 次元の点・ベクトル | (x+1, y+2, z+3) | ×2 | 同上 |
+  | RGB（`colorVar`） | 各成分 +1 | — | 同上 |
+  | ハンドル | 同じ値 | 同じ値 | 同上 |
+
+- **呼ぶ側（プローブ）**: `VWPluginLibraryArgTable` を作り、**setter を使わず `argType` と共用体を
+  直に詰めて**呼んだ（setter の無い型を同じ書き方で揃えるため）。呼んだ後の各欄・結果欄と、
+  呼ばれた側の記録を並べてログに出した。
+- **2 つ目のモジュール（twin）**: `VwSdkProbes_Who` と `VwSdkProbesTwin_Hello` だけを登録する
+  小さな `.vwlibrary`（別の UUID・別のユニバーサル名）。どちらも自分のファイルのパスを返す。
+  殻の `VwSdkProbes_Who` は `"shell:<パス>"` を返す。
+
+### #335 の周回
+
+| 周 | 殻の登録 | 置き方 | 見たもの |
+| --- | --- | --- | --- |
+| 1 | 調査用のルーチンをすべて `kVLIBScopeSDKOnly`（2） | 殻は Plug-ins 直下、twin は `zz-twin/` | **SDKOnly のルーチンが 1 つも呼べなかった**（下記） |
+| 2 | 調査用を `kVLIBScopeUniversal`（0）に替え、scope 0 / 1 / 2 / 255 を 1 本ずつ | 同上 | 型の往復・名前・署名。**Python のスクリプトエラーが出た**（下記） |
+| 3 | 2 に `status` の試しと実体の解放の数え上げを足す | 殻は直下、twin を `00-twin/` と `zz-twin/` の 2 か所 | 同じ twin を 2 か所 |
+| 4 | 空白入りの名前を外す | 殻を `zz-shell/`、twin を直下 | Python のエラー（ハイフン）・順 |
+| 5 | ハイフン入りの名前も外す | 殻は直下、twin を **`00Twin.vwlibrary` に改名**して直下 | Python のエラー（ドット）・順 |
+| 6 | ドット入りの名前も外す（日本語の名前は残す） | 5 と同じ | Python の対照（エラー無し） |
+
+各周とも、起動時に警告のダイアログは出ず、VW User Log にも重複などの記録は無かった。
+
+### 型ごとの往復（2 周目。5 周目も同じ値）
+
+呼ぶ側の表の番地と、呼ばれた側が見た表の番地は**毎回同じ**だった（例: 両方 `0x16f729978`）。
+
+| 型（呼ぶ側が立てた `argType`） | 入れた値 | 呼ばれた側が見た値 | 呼んだ後の `out` | 呼んだ後の `io` | 戻り値 |
+| --- | --- | --- | --- | --- | --- |
+| `kIntegerArgType`(1) / Var(2) / InOut(40) | -32768 / -1 / 7 | 同じ | `t=2` -32767 | `t=40` 17 | `t=1` -32768 |
+| `kLongArgType`(3) / 4 / 41 | 2147483646 / 未設定 / -1000 | 同じ（`out` は前の値 32769 が残っていた） | `t=4` 2147483647 | `t=41` -990 | `t=3` 2147483646 |
+| `kRealArgType`(5) / 6 / 43 | 1.25 / 111 / 1.25 | 同じ | `t=6` 2.5 | `t=43` 1.75 | `t=5` 1.25（ビット一致） |
+| `kBooleanArgType`(16) / 17 / 42 | 0・1 / — / 1・0 | 同じ | 否定 | 否定 | 入力 |
+| 同上で `boolValue = 2` | 2 / — / 2 | **2 のまま届いた** | 0 | 0 | `t=16` 2 |
+| `kAngleArgType`(7) | 30 | 30 | — | — | `t=7` 30 |
+| `kDistanceArgType`(8) | 1000 | 1000 | — | — | `t=8` 1000 |
+| `kPointArgType`(9) / `kGlobalPointVarArgType`(11) / `kGlobalPointInOutArgType`(47) | (100, 200) / — / (3, 4) | 同じ | `t=11` (101, 202) | `t=47` (6, 8) | `t=9` (100, 200) |
+| `kGlobalPointArgType`(10) / 11 / 47 | 同上 | 同じ | (101, 202) | (6, 8) | `t=10` (100, 200) |
+| `k3DPointArgType`(12) / 13 | (10, 20, 30) | 同じ | `t=13` (11, 22, 33) | — | `t=12` (10, 20, 30) |
+| `kPointRecArgType`(30) / 31 | (100, 200) | 同じ | `t=31` (101, 202) | — | `t=30` |
+| `kPoint3DRecArgType`(32) / 33 | (10, 20, 30) | 同じ | `t=33` (11, 22, 33) | — | `t=32` |
+| `kVectorArgType`(14) / 15 / 48 | (0.6, 0.8, 0) / — / (1, 2, 3) | 同じ | `t=15` (1.6, 2.8, 3) | `t=48` (2, 4, 6) | `t=14` |
+| `kColorArgType`(27) / `kColorVarArgType`(28) | `intValue` 5 | 5 | `t=28` `intValue` 6 | — | `t=27` 5 |
+| `kRGBColorRecArgType`(34) / 35 | `colorVar` (65535, 32768, 0) | 同じ | `t=35` (65536, 32769, 1) | — | `t=34` |
+| `kCharArgType`(20) / 21 | 0x3042（あ） | 同じ | `t=21` 0x3043 | — | `t=20` |
+| `kHandleArgType`(25) / 26 / 44 | 作った軌跡のハンドル | 同じ番地 | `t=26` 同じ番地 | `t=44` 同じ番地 | `t=25` 同じ番地 |
+
+- **実数の境界**（`kRealArgType`。入力・入出力に同じ値を入れた）: `0`・`-0`（`8000000000000000`）・
+  `-3.5`・`1e308`・`DBL_MAX`・`5e-324`（`0000000000000001`）・`1e-300`・`inf`・`NaN`
+  （`7ff8000000000000`）がすべて**ビット単位で同じ**に届き、戻り値もビット単位で同じだった。
+  出力（×2）は `1e308`・`DBL_MAX` で `inf`、`-0` で `-0`、`5e-324` で `0`。入出力（+0.5）は
+  `-0` で `0.5`。
+- **ユーザー原点を (1000, 2000) にずらして**同じ呼び出しをしても（`SetUserOrigin` → `GetUserOrigin`
+  で (1000, 2000) を確かめた）、角度・距離・すべての点の型で、届いた値・戻った値は原点が
+  (0, 0) のときと同じだった。この図面の `unitsPerInch` は 25.4（mm）。
+- **呼ぶ側が値を入れなかった出力欄**は、呼ばれた側に**呼ぶ側のスタックの残り**が届いていた
+  （`VwSdkProbes_T_Point` の `out` に `(0, -0)`、`T_Long` の `out` に `32769`、`T_Color` の `out` に
+  `intValue=-26214` など）。`VWPluginLibraryArgTable` のコンストラクタは `argType` だけを埋める。
+- **`.p` に書き出された署名**（起動時）: `kColorVarArgType` は `VAR red, green, blue : LONGINT`、
+  `kRGBColorRecArgType` / `kPointRecArgType` / `kPoint3DRecArgType` は `?`（`.h` では `UnknownType`）、
+  `…InOut…` は `VAR`、点は `inX, inY: REAL`、`kCharDynarrayArgType` の入力は `.h` で `VSParamEntry*`。
+
+### 文字列の長さ（2 周目）
+
+`kStringArgType`(18) / `kStringVarArgType`(19) / `kStringInOutArgType`(45) と、
+`kCharDynarrayArgType`(22) / 23 / 46 の両系統で同じ結果。入力は UTF-8 の `std::string` を
+`TXString(const char*)` に渡し、読み戻しは `operator const char*`。比べたのは UTF-8 の FNV-1a。
+
+| 入力 | UTF-8 バイト | `GetLength()`（UTF-16 単位） | 入力・戻り値 | `out`（`"out:"`+） | `io`（`"io:"`+入力+`"!"`） | 1 回の所要 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 空 | 0 | 0 | 一致 | 一致 | 一致 | 0.01–0.04 ms |
+| ASCII 255 | 255 | 255 | 一致 | 一致 | 一致 | 0.01–0.03 ms |
+| ASCII 256 | 256 | 256 | 一致 | 一致 | 一致 | 0.01 ms |
+| ASCII 4096 | 4096 | 4096 | 一致 | 一致 | 一致 | 0.03–0.04 ms |
+| ASCII 65536 | 65536 | 65536 | 一致 | 一致 | 一致 | 0.3 ms |
+| ASCII 1 MiB | 1048576 | 1048576 | 一致 | 一致 | 一致 | **String 5.9–6.8 ms / DynChar 4.4–4.7 ms** |
+| 日本語・半角カナ・絵文字（ZWJ 連結を含む） | 70 | 26 | 一致 | 一致 | 一致 | 0.02 ms |
+| 同じものを繰り返して 910 バイト | 910 | 338 | 一致 | 一致 | 一致 | 0.02 ms |
+
+- `kStringArgType` の欄に 1000 文字の `kCharDynarrayArgType` を立てて渡しても、そのまま届いた。
+- setter が立てた型: `SetArgString` → 18、`SetArgDynArrayChar` → 22、`SetArgDynArrayCharVar` → 23。
+
+### 登録と違う型・本数で呼んだ（2 周目）
+
+| 呼んだもの | 立てた型 | 戻り値 | 呼ばれた側が見たもの |
+| --- | --- | --- | --- |
+| `VwSdkProbes_T_Real`（登録は REAL） | `kLongArgType` 7 | `true` | `t=3 long=7`（そのまま） |
+| `VwSdkProbes_T_Long`（3 本） | 引数なし | `true` | 何も無し |
+| `VwSdkProbes_T_Long`（3 本） | `kLongArgType` を 6 本 | `true` | 6 本とも |
+
+呼ばれた側が **VWFC の getter**（リリースビルド。`VWFC_ASSERT` は空）で読んだとき:
+
+| 呼ばれた側 | 立てた型・値 | 戻ったもの |
+| --- | --- | --- |
+| `GetArgLong` | `kRealArgType` 1.5 | `0` |
+| `GetArgLong` | `kIntegerArgType` 9 | `9` |
+| `GetArgReal` | `kLongArgType` 7 | `1.5000000000000016`（`3ff8000000000007`。前の呼び出しの 1.5 の下位 4 バイトに 7 が重なった値） |
+| `GetArgString` | `kLongArgType` 7（`strValue` に `"hidden"`） | `""` |
+
+`VWPluginLibraryArgTable.cpp`（SDK 同梱）の該当部分: `GetArgLong` は `kLongArgType` なら `longValue`、
+`kIntegerArgType` なら `intValue`、それ以外は 0 を返す。`GetArgReal` は型を見ずに `realValue` を返す。
+`GetArgString` は文字列系の型でなければ `""` を返す。`VWFC_ASSERT` は `VWFC/VWFCLibrary.h:15-18` で、
+リリースでは空。
+
+### scope ごと（2〜5 周目）
+
+| 登録した scope | `CallPluginLibrary`（`status=0`） | 同（`status` = 1, 2, 3, 255, -1） | `vs.VerifyLibraryRoutine`（Python） | `.p` / `.h` への書き出し |
+| --- | --- | --- | --- | --- |
+| `kVLIBScopeUniversal`（0） | `true` | — | `True` | 載る |
+| `kVLIBScopeVSOnly`（1） | **`true`** | — | `True` | 載る |
+| `kVLIBScopeSDKOnly`（2） | **`false`**（結果欄 `kNullArgType`） | すべて `false` | `False` | 載る |
+| `kVLIBScopeNemetschekOnly`（255） | `false` | すべて `false` | `False` | 載る |
+
+- 1 周目は調査用のルーチン 37 本すべてを SDKOnly で登録し、**すべて `false`** だった（同じ殻の
+  Universal の `VwSdkProbes_Echo` は `true`）。同じ定義を Universal に替えた 2 周目からは呼べた。
+- `GS_VWQueryInterface` で引いた拡張機能から読んだ scope は、Universal 0・VSOnly 1・SDKOnly 2・
+  NemetschekOnly **-1**（`GetFunctionScope` は `Sint8`）。
+- `SFunctionDef::fScope` は `Sint8` なので、`kVLIBScopeNemetschekOnly`（`const Uint8 = 255`）を
+  そのまま書くと**縮小変換のコンパイルエラー**（`constant expression evaluates to 255 which cannot be
+  narrowed to type 'Sint8'`）。`static_cast<Sint8>` で通した。
+
+### 名前（2〜5 周目）
+
+| 呼んだ名前 | 結果 |
+| --- | --- |
+| `VwSdkProbes_Echo` / `vwsdkprobes_echo` / `VWSDKPROBES_ECHO` | 3 つとも `true`・`"echo:x"`（大文字と小文字を区別しない） |
+| 同じモジュールの表に `VwSdkProbes_DupSame` を 2 行 | `true`・選択子 27（表で先の行） |
+| `VwSdkProbes.Dot` / `VwSdkProbes Space` / `VwSdkProbes_日本語` / `VwSdkProbes-Hyphen` | 4 つとも `true`（登録していた周） |
+| 長さ 63 / 64 / 255 / 300 の名前 | 4 つとも `true` |
+| 長さ 255 の名前の先頭 63 文字 | `false`（前方一致では引かない） |
+| `CC_GetSignalData`（内蔵のライブラリルーチン。殻も Universal で同じ名前を登録） | `true`・`""`（2〜6 周目とも。内蔵の側が答えた。殻の側なら `"VwSdkProbes:CC_GetSignalData…"`） |
+| `Concat`（内蔵の VectorScript 関数。殻が Universal で同じ名前を登録） | `true`・`"VwSdkProbes:Concat selector=29"`（殻の側。2〜6 周目とも） |
+| `VwSdkProbesTwin_Hello`（twin だけ） | `true`・`"twin:<twin のパス>"` |
+
+`.p` は同じ名前の行をそれぞれ書き出した（殻の `VwSdkProbes_DupSame` 2 行、殻と twin の
+`VwSdkProbes_Who` 2 行、内蔵と殻の `CC_GetSignalData` 2 行）。
+
+#### 殻と twin が同じ名前（`VwSdkProbes_Who`）を登録したとき
+
+`GS_VWGetContainerInterfacesCount(GROUPID_ExtensionVSFunctions)` の何番目に並んだかと、どちらが答えたか。
+
+| 周 | 殻の置き場所 | twin の置き場所 | 並び（全 61） | `VwSdkProbes_Who` が返したもの |
+| --- | --- | --- | --- | --- |
+| 1・2 | `Plug-ins/VwSdkProbes.vwlibrary` | `Plug-ins/zz-twin/VwSdkProbesTwin.vwlibrary` | 殻 #59・twin #60 | `shell:…`（2 周目。1 周目は SDKOnly で呼べず） |
+| 3 | 同上 | `Plug-ins/00-twin/` **と** `Plug-ins/zz-twin/` に同じもの | 殻 #59・`00-twin` の twin #60。**`zz-twin` のものは並ばなかった** | `shell:…` |
+| 4 | `Plug-ins/zz-shell/VwSdkProbes.vwlibrary` | `Plug-ins/VwSdkProbesTwin.vwlibrary` | 殻 #59・twin #60 | `shell:…` |
+| 5・6 | `Plug-ins/VwSdkProbes.vwlibrary` | `Plug-ins/00Twin.vwlibrary`（**バンドル名を変えた**） | **twin #1**（内蔵の `3DS Library` #2 より前）・殻 #60 | **`twin:…/00Twin.vwlibrary…`** |
+
+- 3 周目の `.p` で twin の行は 1 組だけだった。
+- 並びの #0 はパスの無い拡張機能、#1〜はアプリの `Plug-ins` と利用者の `Plug-ins` の
+  バンドルが混ざって並んでいた（#1 `3DS Library`・#2 `AlignDistribute`…、5 周目は `00Twin` が #1）。
+- 内蔵の `CC_GetSignalData` は #8（`CC_CExtVSFuncs`）、殻は #59 / #60。
+
+### Python（`IPythonScriptEngine::ScriptContext_Begin` → `ScriptContext_Run`）
+
+スクリプトは `vs.VerifyLibraryRoutine(<名前>)` の結果、`hasattr(vs, <名前>)`、
+`vs.VwSdkProbes_Echo('py')`、`vs.Concat('a', 'b')` を一時ファイルへ書く。
+
+| 周 | VS から見える scope で登録していた変な名前 | 出たもの | `hasattr(vs, 'VwSdkProbes_Echo')` | `vs.Concat('a', 'b')` |
+| --- | --- | --- | --- | --- |
+| 1 | なし（すべて SDKOnly） | エラー無し | （測っていない） | （測っていない） |
+| 2・3 | 空白・ハイフン・ドット | **スクリプトエラーのダイアログ**。詳細は `File "<string>", line 1880` / `vs.VwSdkProbes Space = vsLibFunc` / `SyntaxError: invalid syntax`（2 回） | `False`（3 周目） | `'ab'` |
+| 4 | ハイフン・ドット | 同じダイアログ。`vs.VwSdkProbes-Hyphen = vsLibFunc` / `SyntaxError: cannot assign to operator` | `False` | `'ab'` |
+| 5 | ドット | 同じダイアログ。`File "<string>", line 1880, in <module>` / `AttributeError: module 'vs' has no attribute 'Vw…'` | `False` | **`'VwSdkProbes:Concat selector=29'`** |
+| 6 | なし（日本語の名前 `VwSdkProbes_日本語` だけ） | **エラー無し** | **`True`**（`VwSdkProbes_Scope1`・`VwSdkProbes_T_Long` も `True`）。`vs.VwSdkProbes_Echo('py')` = `'echo:py'` | **`'VwSdkProbes:Concat selector=29'`** |
+
+- ダイアログは**閉じるまで Vectorworks を止めた**（ブリッジの `vw_run_probe` が 1800 秒で
+  打ち切られた）。閉じるとスクリプトの続きが走り、`ScriptContext_Begin` / `Run` はどちらも `0` を返した。
+- `vs.VerifyLibraryRoutine` は 2〜5 周目とも上の scope の表のとおり答えた（`VwSdkProbes_Echo` `True`、
+  `vwsdkprobes_echo` `True`、`Concat` `False`、`CC_GetSignalData` `True`、`Layer` `False`）。
+
+### 登録されたシグネチャを読む（2〜5 周目）
+
+| 手段 | 結果 |
+| --- | --- |
+| `GS_VWQueryInterface(<殻の拡張機能の UUID>, &unk)` | `0`（成功）。`static_cast<IExtensionVSFunctions*>` で `GetUniversalName` = `"CExtVSFuncVwSdkProbes"`、`GetFunctionsCount` = 登録した本数、各関数の `GetFunctionName` / `GetFunctionScope` / `GetFunctionHasReturnValue` / `GetFunctionParamsCount` / `GetFunctionParamName` / `GetFunctionParamType` が登録した表のとおり読めた（戻り値の欄は最後の引数として並ぶ） |
+| 同じ UUID で `GS_VWGetInterfaceModulePath` | `.vwlibrary` の絶対パス（98 文字） |
+| `IExtendedProps::GetExtensionByName("CExtVSFuncVwSdkProbes")` / `("CExtVSFuncVwSdkProbesTwin")` | `nullptr` |
+| `IExtendedProps::GetExtensionByName("CExtMenuVwSdkProbes")`（殻のメニュー拡張） | 非 `nullptr` |
+| `GS_VWGetContainerInterfacesCount(GROUPID_ExtensionVSFunctions)` → `GS_VWGetContainerInterface(group, i)` → `GS_VWQueryInterface` | **61 個すべて引けて**、関数は合わせて 1005〜1008。内蔵の `CC_GetSignalData`（#8）・殻・twin の関数を名前で見つけ、引数の型を読めた |
+
+殻の拡張機能のコンストラクタとデストラクタで数えた実体の数（`VwSdkProbes_Instance` で読む）:
+
+| 時点 | 作られた数 | 壊された数 |
+| --- | --- | --- |
+| 引く前 | 1 | 0 |
+| `GS_VWQueryInterface` で引いている間 | 2 | 0 |
+| `Release()` の後 | 2 | 1 |
+| 群の 61 個を引いては `Release()` した後 | 3 | 2 |
+
+### 書き出し（`VWPluginLibraryRoutines.p` / `.h`）
+
+- 場所は利用者の `~/Library/Application Support/Vectorworks/2025/Plug-ins/` 直下。起動のたびに
+  書き直され（更新時刻が起動時刻）、殻を入れる前は 860 行・入れた後は 902〜905 行。
+- 内蔵のルーチンが先に、利用者の Plug-ins のものが後に並んだ（1〜4 周目は末尾に殻 → twin。
+  5 周目は `00Twin` の 2 行が 4〜5 行目）。
+- **scope に関わらず全部載った**（1 周目の SDKOnly 37 本、2 周目以降の VSOnly・SDKOnly・
+  NemetschekOnly も）。書式は `名前(引数: 型; …) : 戻り値の型;{説明}`（`.p`）、
+  `戻り値の型 名前(引数の型 引数, …); // 説明`（`.h`）。

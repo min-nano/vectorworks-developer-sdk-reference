@@ -3,8 +3,9 @@
 あるプラグインモジュール（呼ぶ側）から、**別のプラグインモジュールの機能を名前で
 呼び出す**手段。引数と結果をどう受け渡すか、呼べる時機、相手が居ないときの振る舞い
 （[issue #217](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/217)・
-[issue #233](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/233)）。
-主に macOS / VW 2026 で確認（#233 は mac / Windows）。実測の表・宣言の引用・経緯は
+[issue #233](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/233)・
+[issue #335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
+主に macOS / VW 2026 で確認（#233 は mac / Windows）。**#335（型・名前・署名）は macOS / VW 2025 だけ**で測った。実測の表・宣言の引用・経緯は
 [計測記録](../Metrics/Plug-in%20Interop.md)。
 
 「プラグインがいつ読み込まれるか・殻と本体に割る話」は
@@ -15,13 +16,14 @@
 
 | 経路 | 使えるか | 引数と結果 |
 | --- | --- | --- |
-| **`ISDK::CallPluginLibrary`**（プラグインライブラリルーチンを名前で呼ぶ） | **これが本命。モジュールを跨いで実際に呼べた**（実機確認済み）。相手が `kVLIBScopeUniversal` か `kVLIBScopeSDKOnly` で登録していれば呼べる | **最大 11 本＋結果 1 つ。** 文字列・数値・**VAR（出力）引数**が往復するのを実測した。型は点・ハンドル・2 次元配列まである |
+| **`ISDK::CallPluginLibrary`**（プラグインライブラリルーチンを名前で呼ぶ） | **これが本命。モジュールを跨いで実際に呼べた**（実機確認済み）。相手が `kVLIBScopeUniversal` で登録していれば呼べる。**VW 2025 では `kVLIBScopeSDKOnly` の相手を呼べなかった**（下記【訂正】） | **最大 11 本＋結果 1 つ。** **表は VW を素通りする**——どの型も値がそのまま往復した（VW 2025。下記「型ごとの受け渡し」）。2 次元配列は未測定 |
 | **`ISDK::DoMenuName`**（メニューコマンドを内部名で起動） | **ある**（長らく「無い」と書いていた。下記【訂正】）。**名前で引けて、コマンドが実際に走ることまで実測した** | **渡せない。** 名前と chunk 番号だけ、戻りは `short` 1 つ |
 | **スクリプトエンジン**（`IVectorScriptEngine` / `IPythonScriptEngine`） | 使える（[Undo](Undo.md)「間接経路」で実機確認済み） | スクリプトの**文字列を組んで**渡す。結果は Python のロガー経由 |
 | **C の ABI**（`dlsym` / `GetProcAddress`） | 技術的には可能だが**勧めない**（下記 4） | — |
 
 **呼ぶなら `CallPluginLibrary`。** 名前で結ばれるので相手の実装やビルドに縛られず、
-引数と結果が型つきで往復し、相手は `scope` で「誰に呼ばせるか」を選べる。
+引数と結果が型つきで往復する。ただし**提供側の名前と scope には落とし穴がある**（下記
+「名前と scope の決め方」——VS から見える名前は VectorScript / Python の名前空間にも入る）。
 **OS タイマーの刻みの中からも呼べる**（下記「呼べる時機」）。
 **提供側は戻り値の型を `fParams` の最後の欄で伝える**（下記【罠】）。
 
@@ -42,12 +44,21 @@
 - 実装例: [`plugin/src/ProbeLibrary.cpp`](../plugin/src/ProbeLibrary.cpp)（登録は
   [`plugin/src/ModuleMain.cpp`](../plugin/src/ModuleMain.cpp)）。
 
-### 呼べるかは提供側の `scope` 次第
+### 呼べるかは提供側の `scope` 次第——【訂正】ヘッダの説明と実際が食い違う（VW 2025）
 
-- `kVLIBScopeUniversal`（0）は VS・SDK・VW のどこからでも、`kVLIBScopeSDKOnly`（2）は SDK だけ、
-  **`kVLIBScopeVSOnly`（1）は SDK から呼べない**、`kVLIBScopeNemetschekOnly`（255）は VW 本体だけ
-  【ソース根拠】（[表](../Metrics/Plug-in%20Interop.md#提供側の-scope-の定義minicadcallbacksh)）。
-- VSOnly の相手に残るのは経路 3 だけ【ソース根拠。実機で試してはいない】。
+- ヘッダの説明は「`kVLIBScopeUniversal`（0）はどこからでも、`kVLIBScopeVSOnly`（1）は VS だけ、
+  `kVLIBScopeSDKOnly`（2）は SDK だけ、`kVLIBScopeNemetschekOnly`（255）は VW 本体だけ」
+  （[表](../Metrics/Plug-in%20Interop.md#提供側の-scope-の定義minicadcallbacksh)）。
+- **【訂正】VW 2025（mac）で測ると逆だった**——**SDKOnly の相手は `CallPluginLibrary` から呼べず**
+  （戻り値 `false`。第 3 引数 `status` を 0・1・2・3・255・-1 にしても同じ）、**VSOnly の相手は呼べた**。
+  255 は呼べない。VS 側の `VerifyLibraryRoutine` は 0・1 で `True`、2・255 で `False`
+  （[表](../Metrics/Plug-in%20Interop.md#scope-ごと25-周目)）。以前ここに「SDKOnly なら呼べる」
+  「VSOnly は SDK から呼べない」と書いていたのは【ソース根拠】で、実機で試したのは Universal だけだった
+  （#217 / #233）。
+- **VW 2026 で SDKOnly が呼べるかは確かめていない。** 2025 でも動かす提供者は **Universal で登録する**
+  ——その代わり VS / Python の名前空間に入るので、下の「名前と scope の決め方」を守る。
+- `SFunctionDef::fScope` は `Sint8` なので、255 は `static_cast<Sint8>(kVLIBScopeNemetschekOnly)` と
+  書かないとコンパイルが通らない（読み戻すと -1）。
 
 ### 引数テーブル（最大 11 本＋結果 1 つ）
 
@@ -118,6 +129,100 @@
   退けると起動した」は、留めない殻の落ち方が起動ごとの番地の巡り合わせで変わることで説明が付く。
 - 帰結: ライブラリ関数を足したら、**書き出された `VWPluginLibraryRoutines.p` を 1 度開いて署名を
   見る**。VectorScript から呼んだときにどうなるかは確かめていない。
+
+### 型ごとの受け渡し（#335。VW 2025 / macOS）
+
+（呼ぶ側は本体、呼ばれる側は殻。殻の `CFRunLoopTimer` の刻みの中から呼んだ。
+[表と手順](../Metrics/Plug-in%20Interop.md#335-型ごとの受け渡し名前の重複登録されたシグネチャvw-2025--macos)）
+
+- **VW は引数テーブルを素通りさせる。** 呼ばれた側が見た表の番地は呼ぶ側が渡した番地と同じで、
+  **型の照合も変換もしない**——登録が REAL のルーチンに `kLongArgType` を立てて渡せば `kLongArgType` の
+  まま届き、登録より少なくても多くても（0 本・6 本）`true` で届く。**記述の型が登録と違っても、
+  VW は止めてくれない**（照合は呼ぶ側の責任。下記「登録されたシグネチャを呼ぶ前に読む」）。
+- **値はそのまま往復する。** 次の型すべてで、入力・出力（VAR）・入出力（IN OUT）・戻り値が
+  期待どおりに往復した。実数は `-0`・非正規数・`DBL_MAX`・`inf`・`NaN` までビット単位で同じ。
+  真偽に 2 を入れても 2 のまま届く。
+  - 整数 `kInteger…`（1 / 2 / 40）・長整数 `kLong…`（3 / 4 / 41）・実数 `kReal…`（5 / 6 / 43）・
+    真偽 `kBoolean…`（16 / 17 / 42）・文字 `kChar…`（20 / 21）
+  - 文字列 `kString…`（18 / 19 / 45）・`kCharDynarray…`（22 / 23 / 46）
+  - 角度 `kAngleArgType`（7）・距離 `kDistanceArgType`（8）（どちらも入力と戻り値だけ）
+  - 点 `kPointArgType`（9）・`kGlobalPoint…`（10 / 11 / 47）・`kPointRec…`（30 / 31）・
+    3 次元の点 `k3DPoint…`（12 / 13）・`kPoint3DRec…`（32 / 33）・ベクトル `kVector…`（14 / 15 / 48）
+  - 色 `kColorArgType` / `kColorVarArgType`（27 / 28。`intValue`）・`kRGBColorRec…`（34 / 35。`colorVar`）
+  - ハンドル `kHandle…`（25 / 26 / 44）——同じ番地が往復する
+- **単位・座標系の変換は無い。** ユーザー原点を (1000, 2000) にずらしても、角度・距離・すべての点の型で
+  届いた値は同じだった。**`kPointArgType` と `kGlobalPointArgType` の違いも SDK 同士では出ない。**
+  だから「角度は度か弧度か・距離は mm か」は**呼ぶ側と呼ばれる側の約束で決まる**。cli が
+  「JSON では内部値」と決めるなら、提供者もその値（長さは内部単位の mm＝`WorldCoord`、角度は
+  SDK の多くの API と同じ度）で受けると決めて記述に書けばよい【推定: SDK の慣習】。
+  VectorScript から呼ばれたときの換算は測っていない。
+- **文字列は長さで切れない。** 255・256・4096・65536・1 MiB の ASCII と、日本語・半角カナ・
+  絵文字（ZWJ 連結を含む）が、`kString…` でも `kCharDynarray…` でも入力・出力・入出力・戻り値の
+  全部でバイト単位で一致した。**SDK 同士なら `kStringArgType` でも 255 文字の制限は無い**
+  （255 を超えたら `kCharDynarray` を使え、という注記は VectorScript / Python 側の事情
+  【ソース根拠】）。1 MiB の往復は 1 回 4〜7 ms。UTF-8 は `TXString(const char*)` で渡し、
+  `operator const char*` で読み戻せば崩れない。
+- **【罠】出力（VAR）の欄は VW も VWFC も初期化しない。** `VWPluginLibraryArgTable` のコンストラクタが
+  埋めるのは `argType` だけなので、呼ぶ側が値を入れなかった出力欄には**呼ぶ側のスタックの残り**が
+  呼ばれた側へ届く。呼ぶ側は出力欄も 0 で埋めてから渡し、呼ばれた側は出力欄を読まない。
+- **setter の無い型は、`argType` と共用体を直に書く**（`kColorArgType` / `kRGBColorRec…` /
+  `kPointRec…` / `kPoint3DRec…` / `kChar…` の入力、`kString…` の VAR など）。表は
+  `PluginLibraryArgTable* raw = table;` で取り出せる。点は `raw->args[0].ptValue.x = …` と成分ごとに
+  書く（`_WorldPt` は波括弧で代入できない）。`kColorVarArgType` の中身は SDK の中で記述が割れている
+  （列挙のコメントは `intValue`、共用体のコメントは `colorVar`、`.p` には `VAR red, green, blue : LONGINT`
+  と書き出される）ので、**使うなら提供者と約束する**。`kRGBColorRec…` / `kPointRec…` /
+  `kPoint3DRec…` は `.p` に `?` と書き出される（VS 向けの署名が作られない）。
+- **呼ばれた側は `argType` を見てから読む。** VWFC の getter はリリースビルドでは型を確かめず
+  （`VWFC_ASSERT` が空）、**落ちずに黙って違う値を返す**——`GetArgLong` に実数を渡すと `0`、
+  `GetArgReal` に長整数を渡すと**前の値の残りと混ざった実数**、`GetArgString` に長整数を渡すと
+  `""`。ハンドルやポインタを違う型で読めば落ちうる【推定】。
+
+### 名前と scope の決め方（#335。VW 2025 / macOS）
+
+- **名前の照合は大文字と小文字を区別しない**（`vwsdkprobes_echo` でも `VwSdkProbes_Echo` が呼ばれた）。
+  前方一致はしない。SDK から呼ぶだけなら、ドット・空白・ハイフン・日本語、長さ 300 文字の名前も
+  登録でき、呼べた。
+- **【危険】VS から見える scope（Universal / VSOnly）の名前は、Python の `vs` モジュールにそのまま
+  属性として生える**（`vs.<名前> = vsLibFunc` という行が組み立てられる）。だから:
+  - **名前が Python の識別子として正しくないと、Python のスクリプトが全部壊れる。** 空白・ハイフンは
+    `SyntaxError`、ドットは `AttributeError` になり、Python のスクリプトを走らせるたびに
+    **閉じるまで Vectorworks を止めるスクリプトエラーのダイアログ**が出て、**プラグインの
+    ライブラリルーチンが `vs` から見えなくなる**（他人のプラグインのものも）。
+    日本語の名前は通った（Python 3 の識別子として正しい）。
+  - **内蔵の VectorScript 関数と同じ名前（例 `Concat`）を登録すると、Python の `vs.Concat` が
+    自分のルーチンに置き換わる**（`vs.Concat('a', 'b')` が自分の結果を返した）。起動時の警告は無い。
+  - だから提供者の名前は **`<提供者の接頭辞>_<名前>` の形で、英数字とアンダースコアだけ**にする
+    （ドット区切りの `<提供者>.<名前>` は cli の書式に留め、ルーチン名には使わない）。
+- **同じ名前が 2 つ登録されたら、先に登録された方が呼ばれる。** 起動時の警告もエラーも無く、
+  `VWPluginLibraryRoutines.p` には両方が書き出される。登録の順は**バンドルのファイル名の順**で、
+  アプリの `Plug-ins` と利用者の `Plug-ins` が混ざって並ぶ（`00Twin.vwlibrary` に改名すると内蔵の
+  `3DS Library` より前に来た）。**入れたフォルダの名前では変わらない**（`00-twin/` に入れても
+  `zz-shell/` に入れても、ファイル名の順のまま）。同じモジュールの表の中で重なれば、表で先の行。
+  内蔵のライブラリルーチンと同じ名前（`CC_GetSignalData`）は、内蔵の側が先に並んでいたので内蔵が答えた。
+- **同じプラグイン（同じ UUID）を 2 か所に置くと、後のものは黙って無視される**（登録されず、警告も無い）。
+- 起動時に利用者の `Plug-ins` 直下へ書き出される `VWPluginLibraryRoutines.p` / `.h` には、**scope に
+  関わらず全部のルーチンが載る**（SDKOnly・NemetschekOnly も）。起動のたびに書き直される。
+  VS / Python 側の `VerifyLibraryRoutine` は存在を見るだけで（大文字と小文字を区別しない）、scope 0・1 で
+  `True`、2・255 で `False`、内蔵の VS 関数の名前（`Concat`・`Layer`）は `False`。
+
+### 登録されたシグネチャを呼ぶ前に読む（#335。VW 2025 / macOS）
+
+- **読める。** 2 つの道がある:
+  1. **名前で探す**: `GS_VWGetContainerInterfacesCount(GROUPID_ExtensionVSFunctions)` で拡張機能を
+     数え、`GS_VWGetContainerInterface(GROUPID_ExtensionVSFunctions, i)` の IID を
+     `GS_VWQueryInterface` で引いて `IExtensionVSFunctions*` に `static_cast` し、`GetFunctionName(f)` を
+     突き合わせる。内蔵を含め 61 個・約 1000 関数を全部引けた。**同じ名前が複数あれば、並びで先の
+     ものが呼ばれる側**（上記）。
+  2. **提供者の拡張機能の UUID を知っていれば** `GS_VWQueryInterface(<UUID>)` で直に引ける。
+
+  見つけた関数の `GetFunctionScope` / `GetFunctionHasReturnValue` / `GetFunctionParamsCount` /
+  `GetFunctionParamName` / `GetFunctionParamType` が登録した表のとおり返る（**戻り値の型は最後の
+  引数の欄**。上記【罠】）。`GS_VWGetInterfaceModulePath(<IID>)` でモジュールのパスも分かる。
+- **`IExtendedProps::GetExtensionByName` は使えない**——`IExtensionVSFunctions` のユニバーサル名を
+  渡すと `nullptr`（メニュー拡張の名前なら返る）。
+- **`GS_VWQueryInterface` は引くたびに新しい実体を作り、`Release()` で壊す。** 提供者が呼ばれるときの
+  実体ではない（登録の表は同じものを指すので、読める内容は同じ）。**読んだら必ず `Release()`** する。
+  拡張機能のコンストラクタに副作用を置いている提供者がいると、引くたびにそれが走る。
 
 ## 2. メニューコマンドを内部名で起動する——`ISDK::DoMenuName`
 
@@ -226,10 +331,18 @@
 
 | 確かめること | いまの水準 | なぜ範囲外か |
 | --- | --- | --- |
-| `kVLIBScopeVSOnly` の相手が本当に弾かれるか | 【ソース根拠】 | 相手の登録を変えた版のプラグインが要る |
 | `IFC_QueryInterface` が VW 2026 に在るのか | 戻り値 `false` のみ。「無い」とは言えない | issue が聞いていない。参考として測っただけ |
-| ハンドル・2 次元配列の引数 | 【ヘッダ根拠】 | issue が聞いていない。使うときに測る |
+| 2 次元配列の引数（ハンドルは #335 で往復を確かめた。VW 2025） | 【ヘッダ根拠】 | issue が聞いていない。使うときに測る |
 | Windows での挙動 | 未測定（ビルドは通る） | [プラグインモジュール](Plug-in%20Modules.md)の Windows 未測定と同じ |
+
+**issue #335（型・名前・署名）は macOS / VW 2025 でしか測っていない。** issue は VW 2026（mac /
+Windows）を対象にしていたが、測った Mac には VW 2025 しか無かった。次は**未確認**で、
+[issue #338](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/338) に切り出した:
+
+| 確かめること | いまの水準 |
+| --- | --- |
+| VW 2026 で `kVLIBScopeSDKOnly` の相手を `CallPluginLibrary` から呼べるか（2025 では呼べない） | 未測定 |
+| VW 2026・Windows でも、表の素通り・型ごとの往復・文字列の長さ・名前の照合・登録の順・Python の名前空間への影響・シグネチャの読み取りが 2025（mac）と同じか | 未測定 |
 
 ## 参考
 
