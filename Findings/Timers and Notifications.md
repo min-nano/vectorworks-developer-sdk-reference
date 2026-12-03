@@ -17,8 +17,12 @@
 | **利用者がドラッグしている／レンダリングしている最中**に刻みが当たったら | **届く。`gSDK` も読める**（clean な 4 回・3976 刻みで異常 0 件）。**そのとき VW は undo イベントを開いていない**（`building=yes` が 0 件）——VW がイベントを開閉するのは**ランループが回っていない区間**だから。**＝「書くと混ざる」（下記 6）が当てはまるのは、VW のモーダルダイアログの最中だけ**（下記 7） |
 | **プラグインから「描き直して、終わるまで待つ」ことはできるか** | **できない。** `SetRenderMode(…, immediate=true, doProgress=true)` は **3D のビューでも 0 ms で戻り、戻った後にイベントループを回しても何も起きない**（＝描いていない。32 回とも）。描かせられるのは**ビューポートの `UpdateViewport`** だけだが、それも**戻った時点では描き終わっていない**（戻った後にランループが 545 ms 吸われる）。**終わりを知る口も通知も無く、`IsDirty()` も戻り値も完了を表さない**（下記 7 の「道具について」） |
 | CEF に隠れたページのタイマーを間引かせない口は SDK にあるか | **無い。** SDK 全体で CEF に触れる口は `WebDlgEnableConsole`（コンソールログの出力）ただ 1 つ【ソース根拠】（下記 5） |
-| 刻みから **`CloseAllFilesAndQuitVectorworks(true, false)`** を呼ぶと | **呼べる・落ちない（mac / Windows とも実測）。呼び出しは戻り、プロセスはその後に正常終了（`atexit` まで届く。mac 4〜8 秒後・Windows 28〜30 秒後）。** 確認をキャンセルすれば何も変わらず戻る。**確認の最中、呼んだタイマー自身は mac では刻まないが Windows では入り直す**——そこから 2 度目を呼ぶと確認が 2 つ重なるので、「呼び出しの最中」を旗で持って見送る。**`kNotifyBeforeApplicationQuit` はキャンセルされても届く**。終了の回は、刻みが止まった後・`atexit` の直前に `plugin_module_main` へ `kPluginModuleDeinit` が届く（下記 4 の 9） |
+| 刻みから **`CloseAllFilesAndQuitVectorworks(true, false)`** を呼ぶと | **呼べる・落ちない（mac / Windows とも実測）。呼び出しは戻り、プロセスはその後に正常終了（`atexit` まで届く。mac 4〜8 秒後・Windows 28〜30 秒後。どちらも VW 2026）。** 確認をキャンセルすれば何も変わらず戻る。**確認の最中、呼んだタイマー自身は mac では刻まないが Windows では入り直す**——そこから 2 度目を呼ぶと確認が 2 つ重なるので、「呼び出しの最中」を旗で持って見送る。**`kNotifyBeforeApplicationQuit` はキャンセルされても届く**。終了の回は、刻みが止まった後・`atexit` の直前に `plugin_module_main` へ `kPluginModuleDeinit` が届く（下記 4 の 9） |
+| **起動の途中**（ホーム画面の前）の刻みから終了を呼ぶと（mac） | **終わらない。** 起動画面の前半には刻みが来ず、届くのは Cineware の起動待ちと「開発元不明のプラグイン」のダイアログの間だけ。どちらも呼び出しは戻り `kNotifyBeforeApplicationQuit` も届くが、**Cineware の待ちでは起動画面のまま止まり SIGKILL でしか止まらない**。ダイアログの間なら頼みは捨てられ、「続ける」でそのまま起動する（下記 4 の 9）。**Windows（VW 2025）では起動を終える前に刻みが 1 度も来ない**ので、呼ぶ場面が無かった（下記 4 の 9「Windows で起動の途中・戻った後」） |
+| **起動を終えた（ホーム画面が出た）こと**を刻みの側から知るには（mac） | **最初の `kNotifyBeforePendingUpdate`（`'BEFO'`）を目印にする。** VW のアイドルから来る通知で、起動画面・Cineware の起動待ち・「開発元不明のプラグイン」のダイアログの間には届かず、ホーム画面の後に初めて届く。その後の刻みから終了を呼ぶとふつうに終わる。`kNotifyNewWrkSpaceLoaded` / `kNotifyApplicationActivate` は起動では届かず、ワークスペース名はダイアログの間にもう読めるダイアログで「続ける」を押した後も同じ（下記 4 の 9「起動を終えた目印」）。Windows（VW 2025）でも `BEFO` は起動を終えた後に初めて届く（「Windows で起動の途中・戻った後」） |
+| 終了の呼び出しが**戻った後**の刻みから、もう一度呼ぶと（mac） | **何も起きない。** 0〜1 ms で戻り、終わり方も変わらない（8 回続けても同じ）。2 度目以降に `kNotifyBeforeApplicationQuit` は届かない（下記 4 の 9）。**Windows（VW 2025）では戻った後の刻みが来ず、2 度目を呼ぶ機会が無い**（下記 4 の 9「Windows で起動の途中・戻った後」） |
 | **利用者が閉じる**（メニューの「終了」）とき、刻みはいつまで来るか（Windows） | **`kNotifyBeforeApplicationQuit` の後には 1 度も来ない**（11 回）。閉じる指示から BApQ までの数 ms〜63 ms に 0〜2 回来るだけ。その後 -2（約 7〜9 秒後）・`atexit`（約 27〜29 秒後）まで刻みは無い。**＝閉じていく途中に刻みから `gSDK` を呼ぶ場面は無い**（下記 4 の 9「Windows」） |
+| **利用者が閉じる**（メニューの「終了」・⌘Q）とき、刻みはいつまで来るか（mac） | **`kNotifyBeforeApplicationQuit` の後にも 3〜5 回来る**（7 回とも。図面が閉じた後の 2.2〜4.9 秒の間。モードは `NSEventTrackingRunLoopMode`）。**そこから読んでも落ちず、`GetOpenFilesList()` は 0 件・`GetCurrentLayer()` は `nullptr`。** -2 の後には来ない。終了コードは 0 で、**タイマーを止めなくてよい**（下記 4 の 9「利用者が閉じる道の刻み（mac）」） |
 | **図面が 1 枚も開いていない**とき、刻みから `GetCurrentLayer()` を呼ぶと | **`nullptr` が返り、落ちない**（閉じた後も起動直後も）。`GetOpenFilesList()` の件数と**刻みごとに常に一致**（mac 1 万 2 千回余り・Windows 3 万 5 千回余りで食い違い 0）。ただし**閉じた文書のレイヤと別の文書のレイヤが同じアドレスで返る**ので、ハンドルは刻みごとに引き直す（mac / Windows とも。下記 4 の 8） |
 | 図面が開いていないときにウェブパレットを出せるか | **出す口は無い**（`SetWebPaletteVisibility` を呼んでも出ないのは実測）。**「文書が無い間は動かない」前提で設計する**（下記 6） |
 
@@ -395,6 +399,151 @@ gSDK->UnregisterNotificationProcedure(proc, kNotifyDocOpen); // ISDK.h:1759
 - 11 回中 1 回（図面を閉じてホーム画面へ戻した後に閉じた回）、**終了の途中に `libcef.dll_unloaded`
   の `0xC0000005` で落ちた**。刻みは `BApQ` 以降 0 回なので刻みが落としたものではない
   （[Plug-in Modules](Plug-in%20Modules.md)「OS タイマーを持つ常駐プラグイン…」と同じモジュール）。
+
+#### 利用者が閉じる道の刻み（mac）
+
+（[issue #325](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/325)。
+[8 回の表](../Metrics/Timers%20and%20Notifications.md#利用者が閉じる道の刻みmac)。
+タイマーは 50 ms・`kCFRunLoopCommonModes`）
+
+- **Windows と違い、`kNotifyBeforeApplicationQuit`（`BApQ`）の後にも刻みが 3〜5 回届く**（仕掛けた
+  7 回とも。メニューの「終了」6 回・⌘Q 1 回）。図面が閉じた後に、0.1〜2.1 秒の間に固まって届く。
+  最後の刻みから -2 まで 1.6〜2.4 秒空き、**-2 の後には 1 度も来ない**。
+- **その刻みから `gSDK` を読んでよい**（読んだのは `GetOpenFilesList`・`GetCurrentLayer`・
+  `IsCurrentlyBuildingAnUndoEvent`・`IsDocumentReady`・`GetCurrentWorkspaceFileName`）。落ちず、図面は
+  もう閉じているので**0 件・`nullptr`・`no`**。**書く側は測っていない**——0 件なら何もしない作りにする。
+- **届くのは `NSEventTrackingRunLoopMode` の間だけ**だった。
+- **保存の確認の最中も刻み続け、読める**（`NSModalPanelRunLoopMode`。図面は開いたまま＝`docs=1`、
+  undo は `no`）。「キャンセル」すれば刻みもそのまま続く。**`BApQ` は確認より前に、キャンセルされる
+  回にも届く**（刻みから頼む道と同じ。「終わる」合図にならない）。
+- 並びは **メニューの指示 → `BApQ`（0〜1 ms）→（保存の確認）→ `DocClose` → 刻み 3〜5 回 → -2 →
+  -5 → `NSApplicationWillTerminateNotification` → `atexit` → 終了**。`BApQ` から `atexit` まで、確認の
+  無い回で 4.9〜8.9 秒。
+- **終わり方は変わらない**: 終了コードを取れた 6 回はすべて 0、クラッシュレポートは 1 件も無い。
+  プラグイン（`cli` と VwSdkProbes）を外した対照 1 回も 0。`gSDK` を読まない回でも刻みの届き方は同じ。
+- **帰結: mac でも終了の途中にタイマーを止めなくてよい。** ただし「`BApQ` の後に刻みは来ない」を
+  当てにしてはいけない（Windows だけで成り立つ）。
+
+#### 起動の途中の刻みから（issue #312）
+
+（[issue #312](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/312)。
+[実測](../Metrics/Timers%20and%20Notifications.md#起動の途中の刻みから呼んだ実測)。
+**mac だけ**——Windows は下記「Windows で起動の途中・戻った後」。）
+
+- **起動画面の前半には刻みが来ない**（mac）。殻が `plugin_module_main` で時計を動かしても、
+  最初の刻みは**モジュールの読み込みから 10.7〜15.2 秒後**。その後も、起動を終える前の
+  **約 13 秒は刻みが 1 度も来ない**（ワークスペースの読み込み〜起動の終わり）。
+  起動の途中で刻みが届くのは、次の 2 つの間だけだった。
+  - **Cinema4D（Cineware）の起動を待つ間**——`applicationDidFinishLaunching` の中の
+    `CMaxonRenderDevice::Startup()` → `WaitUntilCinewareIsRunning` が `runUntilDate:` を回す。
+    起動画面は出たまま。
+  - **「開発元不明のプラグイン」のダイアログの間**（`NSModalPanelRunLoopMode`。共通モードの時計だけ）。
+- **そこから呼ぶと、呼び出しは 17〜35 ms で戻り、`kNotifyBeforeApplicationQuit` も届くが、
+  Vectorworks は終わらない。** 落ちもせず、「サポートファイルの読み込みに失敗しました。」も
+  出なかった。終わり方は場面で違う:
+
+  | 呼んだ場面 | その後 |
+  | --- | --- |
+  | Cineware の起動を待つ間（3 回） | **起動画面のまま止まる**（目視）。刻みは 50 ms ごとに来続け `gSDK` も読めるが、起動は先へ進まず、`atexit` も -2 も来ない。**SIGTERM でも終わらず、SIGKILL で止めるしかなかった** |
+  | ダイアログの間（2 回） | ダイアログが開いたまま残る（目視）。**利用者が「続ける」を押すと、そのまま起動を続けてホーム画面まで進み、ふつうに使えた**（目視）——**終了の頼みは黙って捨てられた** |
+  | 起動を終えた後（2 回。比べるため） | 4 の 9 と同じ。155〜187 ms で戻り、5〜6 秒後に `atexit` |
+
+- **止まる仕組み【推定】**（止まったプロセスのスタックから）: 呼び出しは終了の AppleEvent を
+  積むだけで戻り、その AppleEvent が **Cineware の起動待ちの `runUntilDate:` の中で**処理される
+  （`_handleAEQuit` → `terminate:`）。VW の終了処理が `CMaxonRenderDevice::IsRunning()` →
+  `IsCinewareInitialized` で Cineware を待ち、その待ちが同じスタックの外側の起動待ちの上に
+  入れ子になって、どちらも明けない。ダイアログの間は、モーダルのループが AppleEvent を
+  処理しないので `terminate:` に入らない。
+- **帰結**: mac では、**起動を終える前（ホーム画面が出る前）に終了を頼んではいけない**。
+  頼んでも戻り値は無く、`kNotifyBeforeApplicationQuit` も届くので、呼んだ側からは失敗が
+  見えない。そのうえ Cineware の待ちに当たると、**殺す以外に止められない**。
+  「起動を終えたか」を確かめる目印は、下記「起動を終えた目印」（#317）。
+
+#### 戻った後の刻みから、もう一度呼ぶ（issue #313）
+
+（[issue #313](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/313)。
+[実測](../Metrics/Timers%20and%20Notifications.md#戻った後の刻みから-2-度目を呼んだ実測)。
+**mac だけ**——Windows は下記「Windows で起動の途中・戻った後」。）
+
+- **何も起きない**（mac。図面 0 枚・2 周）。戻った後に届いた**最初の刻み**から 2 度目を呼んでも、
+  **届いた刻みのたびに**呼んでも（8 回。最後の刻みを含む）、**落ちず、どれも 0〜1 ms で戻った**。
+- **終わり方は 1 度だけ呼んだ回と変わらない。** 1 度目が戻ってから `atexit` まで 4.4〜9.5 秒、
+  -2 は `atexit` の約 0.35 秒前（1 度だけ呼んだ回は 4.7〜6.0 秒）。
+- **2 度目以降には `kNotifyBeforeApplicationQuit` が届かない**（全部で 1 回）——保存の確認の
+  **最中**に 2 度目を呼んだ回（上記。2 度呼べば 2 回届く）とは違う。
+- **帰結**: 「終了の呼び出しの最中」の旗は**戻ったら下ろしてよい**（mac）。戻った後の刻みから
+  呼び直されても害は無い。
+
+#### 起動を終えた目印（issue #317）
+
+（[issue #317](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/317)。
+[実測](../Metrics/Timers%20and%20Notifications.md#起動を終えた目印を探した実測)。
+**mac だけ**——Windows は下記「Windows で起動の途中・戻った後」。）
+
+- **SDK の中の目印は「最初の `kNotifyBeforePendingUpdate`（`'BEFO'`）」**（mac）。
+  `RegisterNotificationProcedure(proc, kNotifyBeforePendingUpdate)` を `plugin_module_main`
+  か最初の刻みで登録しておけば、**ホーム画面が出た後に初めて届く**（起動画面・Cineware の起動待ち・
+  「開発元不明のプラグイン」のダイアログの間には 1 度も届かない）。ヘッダのコメントどおり
+  VW のアイドル（`OnIdle`）から来るので、**起動を終えてアイドルに入った**しるしと読める。
+  - ダイアログを出さない 6 回: ホーム画面の行（`VW User Log.txt`）の 2.9〜8.1 秒後に届いた。
+  - ダイアログを出した 3 回: ダイアログが開いている 4〜7 分のあいだ 1 度も届かなかった。
+  - ダイアログで人が「続ける」を押した 1 回: 押した後、ホーム画面の行の 2.6 秒後に初めて届いた。
+  - その後は 20 ms ほどの間隔で何度も届く。目印に使うのは**最初の 1 回**で、旗を立てるだけにする
+    （通知の中から終了を呼ばない。呼ぶのは次の刻みで）。
+- **目印の後の刻みから `CloseAllFilesAndQuitVectorworks(true, false)` を呼ぶと、ふつうに終わる**
+  （ダイアログを出さない回。`BEFO` の後 2 回・ホーム画面の行の後 1 回・ワークスペース名の後 1 回。
+  **ダイアログで「続ける」を押した後の `BEFO` からも 1 回**）。195〜219 ms で戻り、
+  `kNotifyBeforeApplicationQuit` が 1 回届き、4.3〜4.6 秒後に `atexit`。
+  - **ダイアログの間は待つだけでよい。** 「続ける」が押されるまで `BEFO` は来ず、押されれば起動を
+    続けてホーム画面の後に来る。押されないまま放っておかれれば来ない（4〜7 分待って来なかった）
+    ので、目印を待つ側に締切を設けるなら、ダイアログが出うることを見込んで長めに取る。
+- **目印に使えないもの**:
+
+  | 候補 | 結果 |
+  | --- | --- |
+  | `kNotifyNewWrkSpace`（`'NWKS'`）・`kNotifyNewWrkSpaceLoaded`（`'WKSL'`） | **起動では届かない**（9 回とも。`plugin_module_main` で登録しても）。名前に反して、起動時のワークスペースの読み込みでは送られない |
+  | `kNotifyApplicationActivate`（`'AppA'`） | **起動では届かない**（9 回とも） |
+  | `kNotifyDialogDisplayImminent`（`'DlgO'`） | 「開発元不明のプラグイン」のダイアログの直前に届く。ホーム画面では届かない |
+  | `GetCurrentWorkspaceFileName` が空でなくなる | **ダイアログの間にもう名前を返す**（起動の途中でワークスペースを読み終える）。ダイアログが出ないときは、刻みの空きのせいでホーム画面の後に初めて見えるだけ |
+  | `IsDocumentReady()` | 図面が 0 枚の間ずっと偽。起動とは関係しない |
+  | `VW User Log.txt` の `Section = HomeScreen` の行 | mac にも書かれ、ホーム画面の後にしか現れない（ダイアログの間は起動の行が 1 行も無い）。**ただし SDK の外**——ファイルの場所が版で変わり、起動の行は差し替えたファイルにまとめて書かれる。プラグインの中では `BEFO` で足りる |
+  | NSApp の窓に `NNAApplicationWindow` が見える | ホーム画面の後にしか見えない（ダイアログの間は無い）が、VW の内部のクラス名に頼るので使わない |
+
+- **刻みは起動を終える前に 11.6〜21.3 秒空く**（#312 の約 13 秒と同じ区間）。ワークスペースの読み込み〜
+  ホーム画面の間で、空きの後の最初の刻みが来たときにはもうホーム画面が出ている。
+- **ダイアログの間は `osascript` の終了の頼みにも応えない**（`runModalForWindow:` の中。#312 の
+  「頼みは捨てられる」と同じ）。
+
+#### Windows で起動の途中・戻った後（issue #316）
+
+（[issue #316](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/316)。
+[実測](../Metrics/Timers%20and%20Notifications.md#windows-で起動の途中戻った後を測った実測)。
+Windows の **VW 2025**。終了の宣言 `CloseAllFilesAndQuitVectorworks` は 2026 と同じなので、VW 2026 でも
+同じと見てよいという前提で書く（2026 では走らせていない）。mac の節とは刻みの届き方が違う）
+
+- **起動を終える前に刻みは 1 度も来ない**（40 回とも。殻が `plugin_module_main` で時計を動かしても、最初の
+  刻みは読み込みから 30.0〜48.9 秒後）。最初の刻みが来たときには `VW User Log.txt` の
+  `Section = HomeScreen` の行がもう書かれていて（22〜78 ms の差）、ワークスペース名も読める。
+  **＝mac のように、起動画面の途中から終了を頼んでしまう場面が無い**（Cineware の起動待ちの間にも来ない）。
+  - **「開発元不明のプラグイン」のダイアログの間は測れていない【未確認】。** VW 2025 の exe にこの
+    ダイアログの文字列が無く（2026 にはある）、2025 では出せない。2026 のライセンスが要る（[#330](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/330)）。
+- **`BEFO`（`kNotifyBeforePendingUpdate`）も起動を終えた後に初めて届く**（ホーム画面の行が見えた 39〜374 ms 後。
+  最初の刻みより前に届いた通知は `TLCh` だけ）。`NWKS`・`WKSL`・`AppA`・`DlgO` は 40 回とも 1 度も届かない
+  （mac では `DlgO` は「開発元不明」のダイアログで届く）。
+- **その刻みから終了を呼ぶと**、543〜1973 ms で戻り、`kNotifyBeforeApplicationQuit` が 1 回、**呼び出しの最中の
+  入り直しも、戻った後の刻みも 0 回**。ふつうは戻って 10.5〜11.8 秒後に `atexit`、終了コード 0。
+- **【未解決】ホーム画面が出た直後（3 秒以内）に呼ぶと、終わりきらないことがある。** 27 回中 8 回で正常に
+  終わらなかった（7 回は -2 と -5 の後も本体が残り `atexit` が来ない——うち 1 回は別の回の残りと重なった。
+  1 回は終了コード `0xE06D7363`）。**呼び出しは戻り `BApQ` も -2 も届くので、呼んだ側からは見分けられない。**
+  **`BEFO` の 5 秒以上後に呼んだ 9 回は全部正常**、ホーム画面の約 4 秒後の `WM_CLOSE`（利用者が閉じる道）も
+  3 回とも正常。
+  - 失敗はすべて別のプラグイン `cli` を置いた回で、外した 11 回には 1 回も無い。ただし失敗の 7 回は前半に
+    固まり、後半は `cli` ありでも 7 回中 6 回が正常だったので、**`cli` のせいかは決められていない**
+    （VM の状態の側かもしれない）。
+- **【推定】帰結**: Windows で刻みから終了を頼むなら、起動を終えた合図（最初の刻みか `BEFO`）から
+  **5 秒以上待つ**と安全側になる。
+- **戻った後の刻みからもう一度呼ぶ（#313 の Windows 分）**: 戻った後の刻みは **0 回**（段 `once`・`first`・`every`
+  とも）。**2 度目を呼ぶ機会が無い**（#230 と同じ）。3 回とも終了コードは取っていないが `atexit` まで届いた。
 
 **まとめ（mac / Windows）**: 刻みから終了を呼んでよい。**「終了の呼び出しの最中」を旗で持ち、その間の
 要求は見送る**（Windows では必須）。タイマーを止める必要は無く、止めたいなら `kPluginModuleDeinit`

@@ -274,7 +274,8 @@ set(VW_PLUGIN_SOURCES
 	src/Feedback.cpp
 	src/BundledScript.cpp
 	src/PayloadHost.cpp
-	src/McpBridge.cpp)
+	src/McpBridge.cpp
+	src/StartupQuit.cpp)
 
 # MODULE: 実行時に読み込まれるプラグイン（リンク対象ではない）。macOS ではバンドル、
 # Windows では DLL（下で .vlb にリネームする）。
@@ -332,7 +333,9 @@ if(APPLE)
 				"-F${VW_SDK_LIB}"
 				"-framework VWMM"
 				"-framework Carbon"
-				"-framework Cocoa")
+				"-framework Cocoa"
+				# StartupQuit.cpp が objc ランタイムで NSApp の窓を読む（issue #317）。
+				"-lobjc")
 else()
 	target_include_directories(${VW_PLUGIN_NAME} PRIVATE "${VW_SDK_INCLUDE}/OnlyWin")
 

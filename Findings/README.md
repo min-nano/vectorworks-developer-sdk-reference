@@ -48,7 +48,7 @@
 | [Walls](Walls.md) | 壁の生成・高さ・結合（`JoinWalls`）・キャップ・2D 表現の更新 | — |
 | [Slabs and Extrudes](Slabs%20and%20Extrudes.md) | スラブの構成層・`VWExtrudeObj` の平行移動・`ModifySlab` の不具合（打ち切り） | — |
 | [Roof Faces](Roof%20Faces.md) | 屋根面オブジェクトの正しい作り方（コンストラクタは使えない・オブジェクト変数で与える） | — |
-| [Layers and Stories](Layers%20and%20Stories.md) | レイヤの列挙と重ね順（高さの降順）・レイヤ高さの読み書きと絶対 Z・縮尺・階とレベルを SDK で作る / レベル無しのレイヤを階に結ぶ | [Metrics](../Metrics/Layers%20and%20Stories.md) |
+| [Layers and Stories](Layers%20and%20Stories.md) | レイヤの列挙と重ね順（高さの降順）・**参照で入ったレイヤの 2 つの姿と見分け方（`IsObjectFromReferencedFile`）**・レイヤ高さの読み書きと絶対 Z・縮尺・階とレベルを SDK で作る / レベル無しのレイヤを階に結ぶ | [Metrics](../Metrics/Layers%20and%20Stories.md) |
 | [Layer Objects](Layer%20Objects.md) | レイヤの中の図形の辿り方と数え方。**情報パレットの「N 図形」はレイヤ直下の数**・型 `0`（終端）と `90`（undo の置き石）を除く・`traverseWhat` の違い・外形は縮尺を掛けない mm | [Metrics](../Metrics/Layer%20Objects.md) |
 | [Viewports](Viewports.md) | クラス表示・2D 作り直し・**`UpdateViewport` は描き終わりを知らせない**・断面の 1064/1065 の倒し方・注釈の座標と通り芯の符号・`parentHandle`・**【罠】作ったばかりの押し出しは外接を読むか `ResetObject` するまで断面に映らない** | [Metrics](../Metrics/Viewports.md) |
 | [Sheet Layers and Page Layout](Sheet%20Layers%20and%20Page%20Layout.md) | 用紙と印刷可能領域の読み取り（単位の癖）・用紙の位置は読めない・置いた後に測って動かす作法 | — |
@@ -65,10 +65,11 @@
 | [File and Folder Dialogs](File%20and%20Folder%20Dialogs.md) | OS のファイル／フォルダ選択ダイアログ。**フォルダ選択は `IFolderChooserDialog` で開ける**・キャンセルの戻り値・受け取るパスは末尾に区切りが付く UTF-8 の絶対パス・`IFileIdentifier::GetFolder` は同じ文字列を返す | [Metrics](../Metrics/File%20and%20Folder%20Dialogs.md) |
 | [File and Folder Identifiers](File%20and%20Folder%20Identifiers.md) | `IFileIdentifier` / `IFolderIdentifier`。**`fbDirectory` は両 OS で常に `false`**・`ExistsOnDisk` は出力引数で見る・`SetAttributes` はファイルだけで書ける旗が OS で違う | [Metrics](../Metrics/File%20and%20Folder%20Identifiers.md) |
 | [TXString](TXString.md) | 文字列型。`const char*` / `std::string` からの暗黙変換・**リテラルで多重定義が曖昧になる**・UTF-8 の出し入れ | — |
-| [Plug-in Interop](Plug-in%20Interop.md) | **プラグイン間の呼び出し**。ほかのプラグインの機能を名前で呼ぶ 4 つの経路（`CallPluginLibrary` / `DoMenuName` / スクリプトエンジン / C の ABI）・引数と結果の受け渡し・呼ばれる側の作り方。**`DoMenuName` の【訂正】を含む**・**`DoMenuName` の【訂正】を含む** | [Metrics](../Metrics/Plug-in%20Interop.md) |
+| [Plug-in Interop](Plug-in%20Interop.md) | **プラグイン間の呼び出し**。ほかのプラグインの機能を名前で呼ぶ 4 つの経路（`CallPluginLibrary` / `DoMenuName` / スクリプトエンジン / C の ABI）・引数と結果の受け渡し・呼ばれる側の作り方。**`DoMenuName` の【訂正】を含む**・**`SDKOnly` の相手は `CallPluginLibrary` から呼べない【訂正】（VW 2025・2026 / macOS、VW 2025 / Windows）**・型ごとの受け渡し・名前と scope の決め方 | [Metrics](../Metrics/Plug-in%20Interop.md) |
 | [Plug-in Modules](Plug-in%20Modules.md) | モジュールの読み込みは起動時のみ・Windows は起動時に読み込み直す（OS に預ける前に PIN）・開発元不明ダイアログはフルパスで記憶・殻と本体に割れば再起動なしで入れ替え・**【罠】Windows の VW は起動時にモジュールを読み込み直す**（mac は読み込み直さない。【訂正】を含む） | [Metrics](../Metrics/Plug-in%20Modules.md) |
 | [Dialogs from Other Processes](Dialogs%20from%20Other%20Processes.md) | **ダイアログを別のプロセスから見つけ、読み、押す**（CLI の `dialog list` / `dialog press` の土台）。mac は `AXModal` が目印で許可は責任プロセスで数える。Windows は可視のボタンを持つ `#32770` で `BM_CLICK`、低い整合性レベルからは読めるが押せない。どちらも「押せた」の答えは当てにならず、重なったら上だけを押す | — |
 | [Documents](Documents.md) | 図面を開く・作る・保存・閉じる。テンプレートは `.sta` を `OpenDocumentPath` で開く・**`CloseDocument()` は確認なしに捨て、戻り値は当てにならない**・未保存の変更は読めない・上書き保存のダイアログの事前判定（mac / Windows） | [Metrics](../Metrics/Documents.md) |
+| [PDF Export](PDF%20Export.md) | シートレイヤをダイアログなしに PDF へ書き出す（`IExportPDF`）。**シートは名前で指定**・1 つの PDF に何枚でも・GUI の書き出しと画素まで同じ・**失敗しても成功を返す場面がある（無いフォルダ）**・パブリッシュのセットは作れない・**埋め込む書体は計算機次第（可変フォントで ToUnicode が崩れる）** | [Metrics](../Metrics/PDF%20Export.md) |
 | [Investigation Techniques](Investigation%20Techniques.md) | 調査の作法。読み戻す・描かれた図形を測る・正解と差分を取る・setter の戻り値を信用しない・`APP_API_*` は呼べない・**Windows 版 SDK は mac 版と同一**・同じ呼び出しの中の値は後で変わりうる | [Metrics](../Metrics/Investigation%20Techniques.md) |
 
 ## 知見を足すときの決まり

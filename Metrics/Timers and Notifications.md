@@ -10,7 +10,7 @@
 出どころは MCP ブリッジ——外からの要求を拾うために、ウェブパレットの HTML の
 `setInterval`（250 ms）から C++ を呼んでいたが、**パレットを隠すと 60 秒に 1 回まで
 間引かれる**ことが実機で分かった（下記 5）。
-続く問いは issue #205 / #206 / #213 / #215 / #224 / #230 / #235 / #269 で測った
+続く問いは issue #205 / #206 / #213 / #215 / #224 / #230 / #235 / #269 / #312 / #313 / #316 / #325 で測った
 （各節の冒頭に環境とビルドを書く）。
 
 ## 1. ISDK に「暇なとき・周期的に」の口を探した（ヘッダ・ソースを読んだ）
@@ -739,6 +739,292 @@ Vectorworks が終わるので、報告は返らない。**刻みが 1 行ずつ
   （[Plug-in Modules](Plug-in%20Modules.md)「OS タイマーを持つ常駐プラグイン…」）。
   この回は**ブリッジが図面を閉じてホーム画面へ戻った後**に閉じていた（#257 は起動して
   ホーム画面から閉じただけ）。同じ形の 0 枚の回は 5 回中 1 回。
+
+#### 利用者が閉じる道の刻み（mac）
+
+**実測**（VW 2026 Update 6（31.6.0 Build 872399）/ macOS 27.2.1・arm64 の仮想マシン。2026-11-25。殻
+`94376182bb4c`（ビルド `b501b1358fe8`）・本体 `3032bce48ee0`。`cli` プラグインも入れたまま。
+[issue #325](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/325)）。
+
+プローブ `user-quit-mac`（#269 の `user-quit-ticks` を広げたもの）が 50 ms の `CFRunLoopTimer` を
+`kCFRunLoopCommonModes` に登録し（本体はピン留め）、刻みごとに壁時計のミリ秒とモードを 1 行書いて
+閉じ、続けて `GetOpenFilesList`・`IsCurrentlyBuildingAnUndoEvent`・`GetCurrentLayer`・
+`GetCurrentWorkspaceFileName`・`IsDocumentReady` を読んで、もう 1 行書く。`kNotifyBeforeApplicationQuit`・
+`kNotifyDocClose`・`atexit`・殻の action の記録（-2・-5）のほか、`CFNotificationCenterGetLocalCenter()` で
+`NSMenuDidBeginTracking` / `DidEndTracking` / `WillSendAction` / `DidSendAction` と
+`NSApplicationWillTerminate` の通知を受けて同じ時計で書いた。
+
+- 「終了」は人がメニューから選んだ（B2 だけ ⌘Q）。A2 以降は Vectorworks の実行ファイルを
+  子プロセスとして起動し、`wait` で終了コードを取った。A1 は `open` で起動したので取れていない。
+- 図面はブリッジが開いて一時ファイルへ保存したもの。0 枚の回はそれを `vw_cleanup` で閉じてから。
+  「変更あり」は刻みの中で `MarkCurrentDocChanged()` を呼んで作った。
+- A2 は起動の行き違いで Vectorworks がもう 1 つ立ち上がり、`SIGTERM` で終わらせてから「終了」を押した
+  （刻みの記録は 1 つのプロセスのもの）。
+
+時刻は**終わった回の `BApQ`** からの ms（C1・C2 は 2 度目の `BApQ` から）。
+
+| 回 | 図面 | `gSDK` | 操作 | `DocClose` | `BApQ` の後の刻み（確認の最中を除く） | -2 | `WillTerminate` | `atexit` | 終了 | 終了コード |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A1 | 1 枚・保存済み | 読む | メニュー | +44 | 5 回（+2388〜+3406） | +5191 | +6049 | +6059 | +7281 | 未取得 |
+| A2 | 1 枚・保存済み | 読む | メニュー | +65 | 3 回（+2845〜+2920） | +4523 | +4846 | +4876 | +5333 | 0 |
+| B1 | 0 枚 | 読む | メニュー | 無し | 4 回（+2216〜+2898） | +4876 | +5318 | +5326 | +6318 | 0 |
+| B2 | 0 枚 | 読む | ⌘Q | 無し | 5 回（+2804〜+4877） | +7318 | +8781 | +8933 | +10957 | 0 |
+| C1 | 1 枚・変更あり | 読む | メニュー → キャンセル → メニュー → 保存しない | +11417 | 5 回（+13811〜+14470） | +16365 | +16839 | +16849 | +17808 | 0 |
+| C2 | 1 枚・変更あり | 読む | 同上 | +7174 | 5 回（+9326〜+10034） | +11713 | +12112 | +12147 | +13041 | 0 |
+| D1 | 1 枚・保存済み | 読まない | メニュー | +78 | 4 回（+2343〜+3232） | +4984 | +5455 | +5462 | +6498 | 0 |
+| N1 | 0 枚（ホーム画面のまま） | プラグイン無し | メニュー | — | — | — | — | — | — | 0 |
+
+- `BApQ` の後の刻み（確認の最中を除く）は 31 回とも `NSEventTrackingRunLoopMode`。読む回の 27 回は
+  どれも `docs=0 undo=no layer=無し ready=no`、ワークスペース名は読めた。-2 の後の刻みは 0 回。
+- 読む 6 回の全刻み 42212 回で、読みの前の行と後の行の数が一致した（読みの途中で止まった刻みは無い）。
+  `undo=yes` は 0 回。
+- メニューを開いている間は `NSEventTrackingRunLoopMode` で 50 ms ごとに刻んだ。追跡が終わって
+  `WillSendAction` と `BApQ` は 0〜2 ms 後。⌘Q の回は追跡の通知が無く `WillSendAction` から始まる。
+- 保存の確認の最中（`NSModalPanelRunLoopMode`）: C1 は 1 度目 182 刻み（9.0 秒）・2 度目 226 刻み
+  （11.2 秒）、C2 は 144 刻み（7.3 秒）・141 刻み（7.0 秒）。どれも `docs=1 undo=no layer=有り ready=yes`。
+  1 度目はキャンセルの 0.1〜0.2 秒後に `NSMenuDidSendAction` が届き、以後 `kCFRunLoopDefaultMode` で
+  刻み続けた。終わった回には `NSMenuDidSendAction` は届かなかった。
+- クラッシュレポート（`~/Library/Logs/DiagnosticReports`）は 8 回とも増えなかった。
+- 対照 N1 は `VwSdkProbes.vwlibrary` と `cli` を `Plug-Ins` の外へ退けて起動し、`lsof` で読み込まれて
+  いないことを確かめた（測った後に戻した）。
+
+#### 起動の途中の刻みから呼んだ実測
+
+**実測**（VW 2026 Update 6（Build 872399）/ macOS 27.0.1・arm64。2026-11-12。殻
+`1f9530621896`（ビルド `32f039385a3c`）。
+[issue #312](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/312)。
+Windows は下記「Windows で起動の途中・戻った後を測った実測」。）
+
+プローブは走らせるまで読み込まれないので、殻に記録を足した（`plugin/src/StartupQuit.cpp`。
+[PR #314](https://github.com/min-nano/vectorworks-developer-sdk-reference/pull/314)）。
+一時ディレクトリに頼み札 `VwSdkProbes-startup-quit.request` を置いて起動すると、殻が
+`plugin_module_main` で 50 ms の `CFRunLoopTimer` を `kCFRunLoopCommonModes` に登録し、
+札の時機に `CloseAllFilesAndQuitVectorworks(true, false)` を 1 度だけ呼ぶ。刻みはモードと
+図面の数が変わったとき・呼び出しの前後・戻った後の刻み（200 行まで）・
+`kNotifyBeforeApplicationQuit`・`atexit` を 1 行ずつ書く。殻の action の記録（-1 / -2）も
+同時に取った。
+
+- 起動は `open -a` で行い、プロセスの生死を 0.2 秒ごとに見た。150〜600 秒で終わらなければ
+  `sample` でメインスレッドのスタックを採り、SIGKILL で止めた。
+- 「開発元不明のプラグイン」のダイアログは、VW を止めて `SavedSettingsUser.xml` の
+  `<UnknownPluginsDialog><Date>` を 2 日前にして出した。出さない回は今の時刻にした
+  （`Plug-ins` には `cli` と `VwSdkProbes` を置いた）。
+- 画面は人が見た（Vectorworks の画面操作は許可されなかった）。
+- 時刻は**モジュールの読み込み（`plugin_module_main` の -1）から**の ms。
+
+| 札 | ダイアログ | 呼んだ時刻 | そのときのモード | 呼び出しの所要 | `BApQ` | 戻った後 | 結末 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `never`（呼ばない） | 出さない | — | — | — | — | — | 最初の刻みは +15203（`NSEventTrackingRunLoopMode`）、+17457 から `kCFRunLoopDefaultMode`。ふつうに起動した |
+| `first` | 出さない | +12079（最初の刻み） | `NSEventTrackingRunLoopMode` | 32 ms | 1 回 | 858 ms 後から `kCFRunLoopDefaultMode` で 50 ms ごとに刻み、`docs=0`。120 秒で 2387 刻み | **終わらない。** 180 秒後も生きていた。画面は**起動画面だけ**（人の目視）。ブリッジ（既定モードの時計）も応えた。SIGTERM で 20 秒終わらず、SIGKILL |
+| `first` | 出さない | +10731（最初の刻み） | `NSEventTrackingRunLoopMode` | 17 ms | 1 回 | 同上 | 149 秒後も生きていた。SIGKILL |
+| `ms=12000` | 出さない | +12302（最初の刻み） | `NSEventTrackingRunLoopMode` | 27 ms | 1 回 | 同上 | 150 秒後も生きていた。SIGKILL |
+| `modal=1000` | 出す | +20202（ダイアログの最初の刻み +19283 の 1 秒後） | `NSModalPanelRunLoopMode` | 25 ms | 1 回 | `NSModalPanelRunLoopMode` で 50 ms ごと | 179 秒後も生きていた。SIGKILL |
+| `modal=1000` | 出す | +20202（同 +19162 の 1 秒後） | `NSModalPanelRunLoopMode` | 35 ms | 1 回 | 同上 | ダイアログは**起動画面の上に開いたまま**、ほかに重なったものは無い（人の目視・スクリーンショット）。呼んでから約 2 分後に人が「続ける」を押すと、1 秒以内にモーダルを抜け、**ホーム画面まで進んでふつうに使えた**（人の目視）。押してから 7 分たっても `atexit` も -2 も来なかった |
+| `ms=20000` | 出さない | +26408 | `kCFRunLoopDefaultMode` | 155 ms | 1 回 | +3.0 秒と +3.5 秒に `NSEventTrackingRunLoopMode` で 2 刻み | 戻って 5.4 秒後に `atexit`（-2 はその 0.36 秒前）。この回の呼び出しは `End of Startup` の後で、ホーム画面が出る頃だった（下記） |
+| `go`（起動から 100 秒後に合図） | 出さない | +88151 | `kCFRunLoopDefaultMode` | 187 ms | 1 回 | +3.5〜+4.1 秒に 4 刻み | 戻って 6.4 秒後に `atexit`（-2 は 0.47 秒前） |
+
+- **起動の途中の刻みの空き**: どの回も、最初の刻みは +10.7〜15.2 秒、+12.4〜13.4 秒あたりで
+  既定のモードに変わった後、**次の刻みまで約 13.3〜13.4 秒空いた**（`ms=20000` の回は
+  `max_gap_ms=13405`、`go` の回は 13314）。ダイアログを出した回は、既定のモードの刻みの後、
+  5.2〜5.4 秒空いてダイアログの `NSModalPanelRunLoopMode` の刻みが来た。
+- **`VW User Log.txt` の起動の記録**（`ms=20000` の回。`CLOCKTIME` は起動からの秒）:
+  `After Splash Screen Close` 15.8 → `After Cinema4D Startup` 22.1 → `After Loading Workspace`
+  24.7 → `End of Startup` 32.3 → `Dialog opened, Section = HomeScreen` → 呼び出し → `Terminate
+  Application (ShellAPI::QuitApplication(false))`。モジュールの読み込みは起動から約 12 秒
+  （`open -a` からの壁時計）。最初の刻み（読み込みの +10.7 秒前後）は `Cinema4D Startup` の
+  区間に当たる。
+- **止まったプロセスのメインスレッド**（`sample`。`first` の 2 回目と `ms=12000`）:
+  ```
+  -[NSApplication _postDidFinishNotification]
+   … Vectorworks …
+   CMaxonRenderDevice::Startup()
+    WaitUntilCinewareIsRunning(int, int (*)(void*))
+     IsCinewareInitialized → -[NSRunLoop runUntilDate:]
+      … c4d_base.xlib … → -[NSApplication nextEventMatchingMask:…]
+       … __52-[NSApplication(NSAppleEventHandling) _handleAEQuit]_block_invoke
+        -[NSApplication _terminateFromSender:askIfShouldTerminate:saveWindows:]
+         -[NSApplication terminate:] → 通知 → … Vectorworks …
+          CMaxonRenderDevice::IsRedshiftAvailable()
+           CMaxonRenderDevice::IsRunning()
+            IsCinewareRunning(int (*)(void*)) → IsCinewareInitialized
+             -[NSRunLoop runUntilDate:]（ここで回り続ける）
+  ```
+  最初の `first` の回の 1 回目の `sample`（呼んでから約 6 分後）にも `_handleAEQuit` →
+  `terminate:` → `CMaxonRenderDevice::IsRunning()` が同じ並びで出た。
+- **ダイアログの回のメインスレッド**: 呼んだ後 179 秒たっても
+  `_postDidFinishNotification` → `runModalForWindow:` の中で、`terminate:` /
+  `_handleAEQuit` は無かった。「続ける」の後の `sample` には `runModalForWindow:`・
+  `terminate:`・`WaitUntilCinewareIsRunning` のどれも無く、`-[NSApplication run]` の
+  ふつうのイベントループにいた。
+- どの回もクラッシュレポートは出ず、`VW User Log.txt` に「サポートファイル」の行は無かった。
+
+#### 戻った後の刻みから 2 度目を呼んだ実測
+
+**実測**（VW 2026 Update 6 / macOS 27.0.1・arm64。2026-11-12。`probes/runtime/quit-twice/`（マージ前に消した。
+#315 のブランチのコミット `91dc35b`）、
+ビルド `32f039385a3c`。ローカルの Claude Code から MCP ブリッジで走らせた。
+[issue #313](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/313)。
+Windows は下記「Windows で起動の途中・戻った後を測った実測」。）
+
+#230 の `quit-from-timer` と同じ作り（駆動 100 ms・観測 50 ms の 2 本。どちらも
+`kCFRunLoopCommonModes`。書き溜めを次に走らせたときに報告する）。図面は刻みの中で一時
+ファイルへ保存して `CloseDocument()` で閉じ、0 枚になってから 1 度目を呼んだ。戻った後に
+届いた刻みでは、駆動・観測の**先に来たほう**が 2 度目を呼んだ。段は `once`（1 度だけ）・
+`first`（戻った後の最初の刻みで 1 回）・`every`（戻った後の刻みのたび。上限 50 回）。
+3 段を 2 周回した。時刻は 1 度目が戻ってからの ms。
+
+| 段 | 周 | 1 度目の所要 | 戻った後に呼んだ回数・時刻・所要 | `BApQ` | 戻る → `atexit` | -2 → `atexit` | 最後の刻み → `atexit` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `once` | 1 | 152 ms | — | 1 回 | 5978 ms | （記録なし） | 2078 ms |
+| `once` | 2 | 145 ms | — | 1 回 | 4703 ms | 348 ms | 1998 ms |
+| `first` | 1 | 180 ms | 1 回・+2173（`NSEventTrackingRunLoopMode`）・0 ms | 1 回 | 4735 ms | 337 ms | 2001 ms |
+| `first` | 2 | 153 ms | 1 回・+1818（同）・1 ms | 1 回 | 4413 ms | 359 ms | 1972 ms |
+| `every` | 1 | 151 ms | 8 回・+2153〜+2722（同）・各 0〜1 ms | 1 回 | 4571 ms | 314 ms | 1849 ms |
+| `every` | 2 | 150 ms | 8 回・+7000〜+7517（同）・各 0〜1 ms | 1 回 | 9499 ms | 351 ms | 1982 ms |
+
+- **6 回とも落ちず、`atexit` まで届いた**（呼んでから次の起動まで、毎回プロセスが消えるのを
+  確かめた）。保存の確認などのダイアログは出なかった（`DocClose` は 1 回、図面は 0 枚のまま）。
+- 2 度目の呼び出しの後も、`GetOpenFilesList()`（0 件）・`GetCurrentLayer()`（`nullptr`）は
+  落ちずに返った。
+- 戻った後の刻みは、`once` の 2 周目だけ戻った直後に `kCFRunLoopDefaultMode` で 1 回来て、
+  ほかはどれも戻って約 1.8〜7.0 秒空いてから `NSEventTrackingRunLoopMode` で 3〜6 回来た。
+  2 度目を呼んだのはその最初の刻み。
+- `kNotifyBeforeApplicationQuit` は 1 度目の呼び出しの中で 1 回だけ届き、2 度目以降には
+  届かなかった。
+
+#### Windows で起動の途中・戻った後を測った実測
+
+**実測**（VW 2025（30.8.0 build 841679）/ Windows 11 Pro・仮想環境。2026-11-25。PR #329 のビルド
+`ed72918a9a70`（殻 `44274523dccb`。VW 2025 の SDK で組み、`VW User Log.txt` の場所だけ 2025 に向けた）。
+[issue #316](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/316)。）
+
+道具は #312・#317 の殻の記録（`plugin/src/StartupQuit.cpp`。`SetTimer` 50 ms）と、#313 のプローブ
+`quit-twice`（コミット `91dc35b` から戻し、マージ前に消した）。殻の `module_main` の記録も取った。
+起動はプロセスを直接起動し、終了コードは `WaitForExit` で取った。札は 2 行目に `reg=init`。
+
+- VW 2025 の exe には `UnknownDeveloperPlugIns`・`UnknownPluginsDialog` の文字列が無い（2026 の exe にはある）。
+  「開発元不明のプラグイン」のダイアログを出す回は走らせていない。
+- 起動のときに、`Plug-ins` には `cli` と `VwSdkProbes` を置いた（下の表に書いた回を除く）。
+
+**起動の途中（40 回）**: 最初の刻みは殻の読み込みから 29.95〜48.89 秒後（最初の 1 回だけ 48.9 秒、ほかは
+30.0〜40.5 秒）。最初の刻みの 22〜78 ms 後に `HomeScreen` の行が見え、その 39〜374 ms 後に最初の `BEFO`。
+最初の刻みより前に届いた通知は `TLCh` 1 回だけ。`NWKS`・`WKSL`・`AppA`・`DlgO`・`DONE` は 0 回。
+
+| 札 | `cli` | 回数 | 呼んだ時刻（ホーム画面の行から） | 呼び出しの所要 | 結末 |
+| --- | --- | --- | --- | --- | --- |
+| `never`（呼ばない。`taskkill` で閉じた） | あり | 1 | — | — | 約 15 秒後に `atexit` |
+| `first`（1 周目。残りを片付けず） | あり | 3 | 2〜4 ms | 742・831・800 ms | 1・3 回目は 150 秒後も残り、`atexit` なし（3 回目は 6 分後も残った）。2 回目は終了コード 0 |
+| `first`（2 周目。毎回片付けて） | あり | 3 | 1〜7 ms | 609〜1439 ms | 3 回とも 200 秒後も残った |
+| `mark=BEFO+0`（2 周目） | あり | 3 | 2.5〜3.0 秒 | 626〜1189 ms | 1 回目は終了コード 0、2・3 回目は 200 秒後も残った |
+| `mark=BEFO+30000` | あり | 3 | 30.1 秒 | 611〜702 ms | 3 回とも終了コード 0 |
+| `mark=BEFO+5000` | あり | 3 | 5.1 秒 | 543〜582 ms | 3 回とも終了コード 0 |
+| `mark=BEFO+15000` | あり | 3 | 15.1 秒 | 561〜572 ms | 3 回とも終了コード 0 |
+| `never` ＋ ホーム画面の後に `WM_CLOSE`（約 4 秒後） | あり | 3 | — | — | 3 回とも終了コード 0 |
+| `first` | **なし** | 3 | 2〜5 ms | 1167〜1531 ms | 3 回とも終了コード 0 |
+| `mark=BEFO+0` | **なし** | 3 | 2.3〜2.9 秒 | 593〜824 ms | 3 回とも終了コード 0 |
+| `first`（`cli` を戻して確かめ直し） | あり | 2 | 2 ms | 1523・1557 ms | 2 回とも終了コード 0 |
+| `first`（交互） | あり | 5 | 3〜16 ms | 1214〜1613 ms | 4 回は終了コード 0、1 回（4 回目）は終了コード `0xE06D7363`・`atexit` なし |
+| `first`（交互） | **なし** | 5 | 3〜6 ms | 1028〜1973 ms | 5 回とも終了コード 0 |
+
+- 表の順に走らせた（1 周目と 2 周目の間に残りのプロセスを止めて片付けた。1 周目の 2・3 回目は前の回の残りと重なった）。
+- 終了を呼んだ 36 回すべてで `kNotifyBeforeApplicationQuit` は 1 回、戻った後の刻み 0 回、呼び出しの最中の入り直し 0 回、図面は 0 枚。
+  -2 と -5 は残った回にも届いた。残った本体は窓を 1 つも持たず、CPU は 5 秒で 0.03 秒。
+  子プロセス（GPU・ネットワーク）と `vectorworks_error_handler` も残った。
+- 残らなかった回は、呼び出しが戻って 10.5〜11.8 秒後に `atexit`。
+
+**戻った後にもう一度（`quit-twice`。1 周）**: 図面は新規の空図面 1 枚を一時ファイルへ保存して閉じ、0 枚で呼んだ。
+新規図面のときに出るグラフィックカードの警告は画面で OK を押した。
+
+| 段 | 1 度目の所要 | 戻った後の刻み | 2 度目の呼び出し | `BApQ` | 戻る → -2 | 戻る → `atexit` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `once` | 768 ms | 0 回 | — | 1 回 | 5230 ms | 13.8 秒 |
+| `first` | 690 ms | 0 回 | 0 回 | 1 回 | 4759 ms | 12.8 秒 |
+| `every` | 675 ms | 0 回 | 0 回 | 1 回 | 4474 ms | 12.8 秒 |
+
+#### 起動を終えた目印を探した実測
+
+**実測**（VW 2026 Update 6（Build 872399）/ macOS 27.0.1・arm64。2026-11-14。殻
+`94376182bb4c`（ビルド `f4b6c6464fae`）。
+[issue #317](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/317)。
+Windows は下記「Windows で起動の途中・戻った後を測った実測」。）
+
+#312 の殻の記録（`plugin/src/StartupQuit.cpp`）に、目印の候補を並べて書く記録を足した
+（[PR #318](https://github.com/min-nano/vectorworks-developer-sdk-reference/pull/318)）。
+
+- **通知**: `RegisterNotificationProcedure` で 19 種（`NWKS` `WKSL` `AppA` `DlgO` `APSD` `PrCh`
+  `PrfR` `ThCg` `dc0p` `dcop` `DOCC` `DCLS` `DONE` `updt` `TLCh` `BEFO` `AFTE` `WKEd` `PlUp`）を
+  登録し、届くたびに書いた。登録は札の 2 行目 `reg=init` のときは `plugin_module_main` の中、
+  ほかは最初の刻みで行った。**登録はどれも成功した**（戻り値は全部真）。
+- **状態**: 刻みごとに `IsDocumentReady()`・`GetCurrentWorkspaceFileName`・図面の数・mac の
+  NSApp の見えている窓（objc ランタイムで `windows` / `mainWindow` / `modalWindow` を読んだ）を
+  読み、変わったときに書いた。
+- **`VW User Log.txt`**（`~/Library/Application Support/Vectorworks/2026/`）: 刻みのたびに
+  増えた分を読み、`cat` が `startupTIMER` / `HomeScreen` / `SHUTDOWN` の行を書いた。
+- 起動は `open -a`。「開発元不明のプラグイン」のダイアログは #312 と同じく
+  `SavedSettingsUser.xml` の `<UnknownPluginsDialog><Date>` を 2 日前にして出した。
+  呼ばない回は 75〜90 秒後に `osascript` で終了を頼み、30 秒で終わらなければ `sample` を採って
+  SIGKILL した。
+- 時刻は**プロセスの起動（`sysctl` の `p_starttime`）からの秒**。`VW User Log.txt` の
+  `CLOCKTIME` と `ts` の 3 つ目の数（秒）も並べた（どちらも起動からの秒として読んだ）。
+
+| 回 | 札 | ダイアログ | 殻の読み込み | 最初の刻み | `After Cinema4D Startup` | `After Loading Workspace` | `End of Startup` | `HomeScreen` の行の `ts` | 空きの後の最初の刻み | 最初の `BEFO` | 呼んだ / 戻った | `atexit` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `never`（`reg=init`） | 出さない | 28.7 | 41.4 | 41.8 | 44.9 | 60.7 | 62.2 | 65.0 | 65.2 | — | 94.8（`osascript`） |
+| 2 | `never` | 出さない | 10.9 | 21.3 | 22.2 | 25.1 | 31.9 | 32.9 | 35.6 | 35.8 | — | 80.2（`osascript`） |
+| 3 | `mark=home+0` | 出さない | 10.7 | 20.5 | 21.6 | 24.2 | 31.3 | 32.3 | 35.1 | 35.3 | 35.8 / 36.0（211 ms） | 40.5 |
+| 4 | `mark=ws+0` | 出さない | 10.3 | 25.4 | 26.6 | 29.5 | 36.8 | 37.9 | 40.6 | 40.8 | 41.3 / 41.5（195 ms） | 46.1 |
+| 6 | `mark=BEFO+0` | 出さない | 10.1 | 20.4 | 21.2 | 23.6 | 30.5 | 31.5 | 34.3 | 34.5 | 34.9 / 35.1（207 ms） | 39.7 |
+| 7 | `mark=BEFO+0` | 出さない | 10.6 | 20.3 | 21.0 | 23.4 | 30.2 | 31.3 | 39.2 | 39.4 | 39.9 / 40.1（214 ms） | 44.6 |
+| 5 | `never`（`reg=init`） | 出す | 10.8 | 22.0 | — | — | — | — | — | **来ない**（4 分） | — | — （SIGKILL） |
+| 8 | `mark=BEFO+0` | 出す | 10.4 | 20.3 | — | — | — | — | — | **来ない**（7 分） | **呼ばない** | — （SIGKILL） |
+| 9 | `mark=BEFO+0` | 出す | 9.4 | 19.3 | — | — | — | — | — | **来ない**（5 分） | **呼ばない** | — （SIGKILL） |
+| 10 | `mark=BEFO+0` | 出す → 人が「続ける」 | 12.3 | 24.2 | 25.0 | 28.0 | 35.1 | 66.9 | 69.3 | 69.5 | 70.2 / 70.4（219 ms） | 74.6 |
+
+（1 回目だけ殻の読み込みまで 28.7 秒かかった（ほかは 9.4〜10.9 秒）。その回の
+`After Paramatrics PrepareEarly` の `TTIME` は 26.6 秒だった。）
+
+（10 回目の `After Cinema4D Startup`〜`End of Startup` は `CLOCKTIME`。ダイアログで待った時間は
+`CLOCKTIME` に入っておらず、`ts` は起動の行がどれも 66.9 秒——「続ける」の後にまとめて書かれた。）
+
+- **起動の途中に届いた通知**: どの回も `TLCh`（`kNotifyToolChange`）が最初の刻みの 2.1〜3.6 秒後に
+  1 回だけ（`(ランループの外)`）。**`NWKS`・`WKSL`・`AppA` は 9 回とも 1 度も届かなかった**
+  （`reg=init` で `plugin_module_main` の中から登録した 1・5 回目も同じ）。`osascript` の終了や
+  終了の呼び出しの後にも届かなかった。
+- **ダイアログを出さない回**: 最初の刻みから 1.6〜2.0 秒で既定のモードへ移った後、
+  **11.6〜21.3 秒刻みが来なかった**（`max_gap_ms`）。空きの後の最初の刻みで、次の 4 つが
+  **同時に**見えた——`GetCurrentWorkspaceFileName` が `Architect 2026`（それまでは空）、見えている窓に
+  `NNAApplicationWindow`（それまでは起動画面の `NSWindow` 1 枚）、`VW User Log.txt` の起動の行の
+  全部（`Start of SetUp` から `Dialog opened, Section = HomeScreen` まで。**ファイルはその間に
+  別のファイルへ差し替わり（inode が変わる）、起動の行はまとめて書かれていた**）。その
+  0.16〜0.19 秒後に**最初の `BEFO`（`kNotifyBeforePendingUpdate`）**、続いて `DOCC`・`AFTE` が届いた
+  （`BEFO` / `AFTE` はその後 20 ms ほどの間隔で対になって続いた）。空きの後の最初の刻みは
+  `HomeScreen` の行の `ts` の 2.7〜7.9 秒後だった。`IsDocumentReady()` はどの回もずっと偽
+  （図面 0 枚）。`mainWindow` / `modalWindow` はどちらも空のままだった。
+- **目印の後に呼んだ回（3・4・6・7）**: 4 回とも 195〜214 ms で戻り、`kNotifyBeforeApplicationQuit` が
+  1 回届き、戻って 4.5〜4.6 秒後に `atexit`。`VW User Log.txt` に `Terminate Application
+  (ShellAPI::QuitApplication(false))`。ほかに画面に何か出たかは見ていない（人の目視なし）。
+  呼んだのは、`home` / `ws` は目印が見えた刻みの次の刻み（記録の作りで 1 刻み遅れる）、
+  `BEFO` は届いた後の最初の刻み。目印が見えてから呼ぶまで 0.45〜0.74 秒。
+- **ダイアログを出した回（5・8・9）**: 最初の刻みの約 6.4〜6.7 秒後に `DONE`・`DlgO`
+  （`kNotifyDialogDisplayImminent`）が届き、その 0.7 秒後の刻みから `NSModalPanelRunLoopMode`。
+  **そのときにはもう `GetCurrentWorkspaceFileName` が `Architect 2026` を返した。** 見えている窓は
+  起動画面の `NSWindow`・パレット 6 枚・`NNADialogWindow`（題「開発元不明のプラグイン」。
+  `modalWindow` もこれ）で、**`NNAApplicationWindow` は無かった**。`VW User Log.txt` は差し替わったが
+  起動の行は 1 行も書かれなかった。**`BEFO` / `AFTE` / `DOCC` は 4〜7 分のあいだ 1 度も届かなかった。**
+  5・8・9 回目は誰も「続ける」を押さなかった（人に頼んだ 2 回は押されず、AI の画面操作は許可されなかった）。
+  `osascript` の終了の頼みにも応えず、`sample` のメインスレッドは
+  `-[NSApplication runModalForWindow:]` の中だった。
+- **「続ける」を押した回（10）**: ダイアログまでは 5・8・9 回目と同じ（最初の刻みの 6.7 秒後の
+  30.9 秒に `DlgO`、31.7 秒の刻みで `NSModalPanelRunLoopMode` のままワークスペース名が見えた）。
+  人が「続ける」を押したのは、`DONE` が 3 回続けて届いた 61.5 秒と読んだ（押した時刻そのものは
+  記録していない）。その後 7.9 秒刻みが来ず（`max_gap_ms=7895`）、69.3 秒の刻みで `VW User Log.txt` の
+  起動の行の全部（`Start of SetUp` 〜 `Dialog opened, Section = HomeScreen, Source = VWLaunch`）が
+  見え、**0.20 秒後の 69.5 秒に最初の `BEFO`**、続いて `DOCC`・`AFTE`。`HomeScreen` の行の `ts` の
+  2.6 秒後だった。`BEFO` の 0.62 秒後の刻みから `CloseAllFilesAndQuitVectorworks(true, false)` を
+  呼び（図面 0 枚）、`kNotifyBeforeApplicationQuit` が 1 回届き、**219 ms で戻った**。戻った後に
+  `APSD` が初めて届き、`VW User Log.txt` に `Terminate Application (ShellAPI::QuitApplication(false))`、
+  戻って 4.3 秒後に `atexit`、プロセスは起動から 75.6 秒で終わった（`osascript` も SIGKILL も
+  使っていない）。画面に何か出たかは見ていない（人の目視なし）。
 
 ## 5. ウェブパレットの JS タイマーを隠したときの実測
 

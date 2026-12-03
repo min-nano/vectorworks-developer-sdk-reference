@@ -21,6 +21,7 @@
   ファイルの更新時刻**で確かめる。
 - **`CloseDocument()` は確認を出さずに捨てる**（mac / Windows）。「閉じる」（`DoMenuName("Close", 0)`）は
   確認を出しうる。**「未保存の変更があるか」は SDK から読めない**（読めるのは「ディスクにあるか」だけ）。
+- **`CloseDocument()` は閉じる順によって図面を中に残し、あとの終了で確認を出す**（mac・Windows（VW 2025）。#321・#323）。
 - **既にあるファイルへの別名保存はできない**（ダイアログなしの 50331649、開いている図面と文字列が
   完全一致なら警告で止まる）。**上書き保存でダイアログが出る場面は、呼ぶ前に OS に聞けば当てられる**
   （mac と Windows で聞き方が違う。下記 #293・#298・#304）。
@@ -160,6 +161,59 @@ documents other than the current document"）。「今の文書を閉じてか�
   すれば `true` で、カレントレイヤも同じハンドルに戻る。
 - **`.<名前>.lck` は閉じると消える。** コピーは元のフォルダに `.lck` を作らず、閉じた後にアプリのフォルダにも
   ファイルは残らない。
+
+#### 閉じた図面が残り、終了で保存の確認が出る（#321・#323。mac・Windows）
+
+[issue #321](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/321)（mac）・
+[issue #323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323)（Windows）。
+[実測（mac）](../Metrics/Documents.md#閉じた図面が残り終了で保存の確認が出る321mac)・
+[実測（Windows）](../Metrics/Documents.md#閉じた図面が残り終了で保存の確認が出る323windowsvw-2025)。
+この直後の箇条は mac（VW 2026）で測ったもの。Windows で確かめた範囲は、下の「Windows（VW 2025）でも残り…」の項。
+
+- **`CloseDocument()` で閉じた図面が VW の中に残ることがある**（以下「残った図面」）。`GetOpenFilesList`・
+  `IApplication::GetDocumentsCount` は 0、`GetCurrentLayer` は nil、`SwitchToOpenFile(閉じた fileRef)` は
+  `false` だが、**`GetActiveDocument` だけは `true` で、閉じたはずの図面の名前を返す**
+  （保存済みの図面でもパスはアプリのフォルダになり、`outSaved=no`）。
+- **残るかは閉じる順で決まり、変更の有無では決まらない。** 先に開いた図面を、後に開いた図面が開いている間に
+  閉じると残る。**後に開いたものから閉じれば残らない。** `SwitchToOpenFile` を挟むかは関係しない。
+  - 実測はすべて、図面を「枠」の並びと見ると説明できる【推定】: 新しい図面は空いた一番下の枠に入り、上に
+    開いた図面がある枠を閉じると中身が残る。一番上を閉じると枠ごと消える。だから「開いた順」と枠の順は、
+    途中で閉じて開き直すと入れ替わる（A を閉じてから開いた D は A の枠に入り、B より下になる）。
+  - 複数残る（3 枚を A→B→C の順に閉じると A と B）。
+- **確認が出るのは、一覧が空で、一番上に残った図面が「変更あり」のとき**（無題なら無変更でも「変更あり」。
+  下記「未保存の変更ありは読めない」と同じ判定）。保存済み・無変更なら、残っていても出ない。一番上が無変更で
+  その下が変更ありのときも出ない（1 回）。ほかの図面が開いたままの終了でも出ない（2 回）。メニューの「終了」
+  （⌘Q の項目）でも同じ確認が出る。`CloseAllFilesAndQuitVectorworks(false, …)` では出ない。
+- **終了を頼む前に分かる: 一覧が空なのに `GetActiveDocument` が `true` なら残っている**（残った図面がないときは
+  `false`。確認が出たすべての回で `true`）。ただし、変更ありかは読めない。
+- **片付け方: 一覧が空であることを確かめてから `CloseDocument()` をもう一度呼ぶ。** 1 回で 1 枚消え、確認は出ない
+  （0〜22 ms）。`GetActiveDocument` が `false` になるまで繰り返せば、終了の確認は出なかった（1 枚・2 枚）。
+  **図面が開いているときに呼ぶとその図面を閉じる**ので、回ごとに一覧を確かめる。
+  - 新規の図面を開いて閉じても、残りが 1 枚なら消える。2 枚なら消えない。
+- **避け方: 閉じる直前に上書き保存すれば、残っても確認は出ない**（変更は書かれる）。
+- **効かないもの**: `ClearUndoTableDueToUnsupportedAction()`・`EndAndRemoveUndoEvent()`。
+- **【危険】残った図面の状態で `SaveActiveDocumentPath` を呼ぶと Vectorworks が落ちる**（SIGSEGV。2 回中 2 回）。
+  一覧が空なら保存を呼ばない。
+- **CLI への帰結**: `close` の後か `quit` の前で、一覧が空のときだけ `GetActiveDocument` が `false` になるまで
+  `CloseDocument()` を呼ぶ（回数に上限を付ける）。閉じる順の工夫だけに頼らない（枠の順は SDK から読めない）。
+- **Windows（VW 2025）でも残り、同じ片付けで確認が出なくなる**（#323。VW 2026 の Windows は未確認）。
+  - 先に開いた無題の図面を変更し、先・後の順に `CloseDocument()` で閉じると、一覧が空なのに終了で、先に閉じた
+    図面（「名称未設定 1」）の保存の確認が出た。
+  - 上の片付け（一覧が空で `GetActiveDocument` が真の間だけ `CloseDocument()`）を最後の図面を閉じた直後に行うと、
+    先に閉じた図面がもう一度閉じられ（VW のログの `FILING: quiet closing`）、終了の確認は出なかった（無題・保存済み、
+    `CloseAllFilesAndQuitVectorworks(true, false)`・メニューの「終了」）。保存済みの図面のファイルは書き換わらない。
+  - 後に開いたものから閉じた形・1 枚だけの形では、片付けは `CloseDocument()` を呼ばず（ログに出ない。ここから
+    `GetActiveDocument` が偽だったと見た。各 1 回）、確認も出なかった。
+  - `GetActiveDocument` の値は直に読んでいない。片付けが `CloseDocument()` を呼んだか（ログ）で見た。
+- **最後の図面を UI の「閉じる」で閉じると、残った図面も消える**（Windows（VW 2025）。mac は【推定】）。
+  `CloseDocument()` で図面を残したあと、最後の図面を UI の「閉じる」で閉じて終了を頼むと、片付けをしなくても
+  確認は出なかった（2 枚・3 枚の 2 形。各 1 回）。3 枚の形で残っていた枚数は見ていない（上の mac の枠の推定では
+  2 枚残る形だが、`CloseDocument()` で最後を閉じたときのように 1 枚しか消えないのかは確かめていない）。
+  mac（VW 2026）は、⌘W で閉じたあとの終了で確認が出ず、終了の前の片付けも `CloseDocument()` を呼ばなかった
+  （残っていなかった）。片付けの無い版で確認が出ないことは見ていない（各版 1 回）ので【推定】とする。
+- **未確認**: Windows の VW 2026。取り消した後に閉じる形。確認で「保存」を押したとき何が書かれるか。
+  Windows で `GetActiveDocument`・`GetCurrentLayer` の値を直に読むこと
+  （[issue #323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323)）。
 
 ### `.sta` を渡すとテンプレートとして扱われる——**無題の新規文書が開く**
 
@@ -835,6 +889,11 @@ SDK の説明文は「Closes all files and then gracefully quits Vectorworks」�
   タイマーから呼ばれる C++）の中**からも機能した（import-ifc の M23 / M38）。
 - **OS のタイマーの刻みの中からも呼べる**（mac で実測。[Timers and
   Notifications](Timers%20and%20Notifications.md) の 4 の 9）。
+- **起動の途中の刻みから呼んでも、終わらない**（このリポジトリの mac の実測。#312。
+  [Timers and Notifications](Timers%20and%20Notifications.md) の 4 の 9「起動の途中の刻みから」）。
+  上の「異常終了」は再現せず、**Cinema4D（Cineware）の起動待ちの間なら起動画面のまま止まって
+  SIGKILL でしか止まらず**、「開発元不明のプラグイン」のダイアログの間なら頼みが捨てられて
+  そのまま起動した。`plugin_module_main` の中から呼んだ形（上記）は測っていない。
 - 以前このページは、この制約の出典を「Plug-in Modules」としていたが、**Plug-in Modules に
   その節があったことは一度も無い**（`git log -S` で確認）。
 
@@ -845,12 +904,16 @@ SDK の説明文は「Closes all files and then gracefully quits Vectorworks」�
 
 - **呼び出しは戻る。** 図面を閉じ終えてから戻り（保存済み・図面 0 枚なら mac 99〜196 ms・
   Windows 711〜1287 ms）、**プロセスはその後に正常に終わる**（`atexit` まで届く。mac は
-  4〜8 秒後・Windows は 28〜30 秒後）。
+  4〜8 秒後・Windows は 28〜30 秒後。どちらも VW 2026）。
 - **保存の確認は「未保存の変更」がある文書にだけ出る**（`bAskForSave=true`）。
   保存済みの文書・図面 0 枚なら確認なしで終わる。
+- **一覧が空でも確認が出ることがある**（mac・Windows（VW 2025）。`CloseDocument()` で閉じた図面が残っているとき。上の
+  [#321・#323](#閉じた図面が残り終了で保存の確認が出る321323macwindows)）。
 - **確認で「キャンセル」すると、呼び出しはそのまま戻り、図面は開いたまま残る。**
   Vectorworks は動き続け、`gSDK` もふつうに呼べる。**戻り値が無いので、キャンセルされたことは
   `GetOpenFilesList()` の件数（減っていない）か、プロセスが生きていることで知る。**
+- **戻った後（終わっていく途中）にもう一度呼んでも、何も起きない**（mac。#313）。0〜1 ms で
+  戻り、終わり方も変わらない。
 - **確認の最中にもう一度呼ぶと、確認が 2 つ重なって出る。** 落ちはしない。Windows では
   呼んだタイマー自身が確認の最中に入り直すので、「呼び出しの最中」を旗で持って見送る。
 - **`kNotifyBeforeApplicationQuit` は確認の前に届き、キャンセルされても届く。**
