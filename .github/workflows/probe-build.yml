@@ -109,6 +109,7 @@ on:
       # リリースノートそのものなので、直しても作り直されないと、間違った案内が
       # 転がりタグに残り続ける（実際に残った: #43 を入れても公開分は古いままだった）。
       - "scripts/probe-release-notes.sh"
+      - "scripts/probe-vw2026.sh"
       - ".github/workflows/probe-build.yml"
   pull_request:
     paths:
@@ -595,6 +596,69 @@ jobs:
           name: vlb-zip
           path: dist
 
+      # **コマンドラインプラグインの `vw2026 install` で入れられる形**にする
+      # （vectorworks-plugin-command-line-interface の docs/registry.md。名前は
+      # `sdk-probes`。同リポジトリの registry/vw2026.json に載っている）。CLI は
+      # **タグを再利用しない**ことを前提に「入っているものと同じタグなら取り直さない」
+      # ので、転がりタグ `probes` には載せられない。そこで:
+      #
+      #   * ビルドごとのタグ `probes-<ビルド ID>` のリリース（プレリリース）に、zip と
+      #     マニフェスト `vw2026.json` を置く。**ビルド ID は「何から作ったか」から
+      #     決まる**ので、同じ顔ぶれの作り直しは同じタグになる——そのときは既にある
+      #     リリースを**作り直さない**（作り直すと同じタグの中身が変わる）。
+      #   * 転がりタグ `probes` にも**同じマニフェスト**を置く（下の rolling release）。
+      #     資産は絶対参照でビルドごとのリリースを指すので、`@latest` で読んでも指す
+      #     zip は変わらない（レジストリの `latest` はここを指す）。
+      #
+      # 自前のアップデータ（ピッカーの先頭項目・MCP の vw_update）は残してある
+      # （CLI 側で動かしたままの入れ替えを設計中のため）。zip は両者で同じ形。
+      - name: Check the zips against vw2026 install
+        run: |
+          set -euo pipefail
+          scripts/probe-vw2026.sh check-zip macos-arm64 dist/VwSdkProbes.vwlibrary.zip
+          scripts/probe-vw2026.sh check-zip windows-x64 dist/VwSdkProbes.vlb.zip
+
+      - name: Publish the per-build release for vw2026 install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="probes-$(cat build-probes/build-id.txt)"
+          echo "VW2026_TAG=$tag" >> "$GITHUB_ENV"
+          if out="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName 2>&1)"; then
+            # 同じビルド ID のリリースが既にある＝同じ材料から作ったもの。タグを
+            # 再利用しないので、作り直さずにそのマニフェストを転がりタグへ写す。
+            echo "$tag は既にあります。作り直さずにそのマニフェストを使います。"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern vw2026.json --dir existing
+            mv existing/vw2026.json dist/vw2026.json
+          elif printf '%s' "$out" | grep -qi 'release not found'; then
+            scripts/probe-vw2026.sh manifest --tag "$tag" \
+              --base "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" \
+              --mac dist/VwSdkProbes.vwlibrary.zip --win dist/VwSdkProbes.vlb.zip \
+              > dist/vw2026.json
+            {
+              echo "プローブのビルド \`$(cat build-probes/build-id.txt)\` を \`vw2026 install sdk-probes@$tag\` で入れるためのリリースです。"
+              echo
+              echo "中身の表は転がりリリース [probes](https://github.com/$GITHUB_REPOSITORY/releases/tag/probes) の本文にあります（同じビルド ID である間）。"
+            } > per-build-notes.md
+            gh release create "$tag" \
+              dist/VwSdkProbes.vwlibrary.zip \
+              dist/VwSdkProbes.vlb.zip \
+              dist/vw2026.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$BUILD_SHA" \
+              --title "Probes $tag" \
+              --notes-file per-build-notes.md \
+              --prerelease
+          else
+            echo "::error::$tag を確かめられません: $out"
+            exit 1
+          fi
+          cat dist/vw2026.json
+          jq -e --arg t "$tag" '.tag == $t' dist/vw2026.json > /dev/null \
+            || { echo "::error::マニフェストの tag が $tag ではありません"; exit 1; }
+
       - name: Publish rolling release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -625,8 +689,37 @@ jobs:
             "dist/VwSdkProbes.vwlibrary.zip" \
             "dist/VwSdkProbes.vlb.zip" \
             "dist/VwSdkProbes.release-info.txt" \
+            "dist/vw2026.json" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$BUILD_SHA" \
             --title "$title" \
             --notes-file notes.md \
             --prerelease
+
+      # ビルドごとのリリースは push / dispatch のたびに増えるので、新しいものから
+      # 30 本だけ残す（`vw2026 install sdk-probes@probes-<古い ID>` で戻れる幅）。
+      # いま転がりタグが指すものは古くても消さない。**消せなくても公開は失敗に
+      # しない**（掃除が遅れるだけで、入れられるものは揃っている）。
+      - name: Prune old per-build releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          keep=30
+          tags=""
+          for page in 1 2 3 4 5 6 7 8 9 10; do
+            got="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$page" \
+              --jq '.[] | "\(.created_at) \(.tag_name)"')" || {
+              echo "::warning::リリースの一覧を取れませんでした。掃除は次の公開に回します。"
+              exit 0
+            }
+            [ -n "$got" ] || break
+            tags+="$got"$'\n'
+          done
+          printf '%s' "$tags" | grep -E ' probes-[0-9a-f]{12}$' | sort -r | awk '{ print $2 }' \
+            | tail -n +"$((keep + 1))" | while read -r old; do
+              [ "$old" = "$VW2026_TAG" ] && continue
+              echo "消す: $old"
+              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes \
+                || echo "::warning::$old を消せませんでした"
+            done
