@@ -9,6 +9,8 @@
 #   helper-win.ps1 watch -Title T [-Count N] [-SettleMs 800] [-TimeoutSec 60] [-Marker P]
 #                                             新しいダイアログを待って読み、押し、閉じるまで測る
 #   helper-win.ps1 busy                       SendMessageTimeout で VW が答えるかを測る
+#   helper-win.ps1 post -Title sysclose|close|cancel
+#                                             ボタンを押さずに × ・WM_CLOSE・IDCANCEL を送る
 #
 # 非同期の -Title は表示言語で変わるので、ID（-Id）も併記して記録する。
 param(
@@ -199,7 +201,12 @@ function Read-Marker {
     return (Get-Content -LiteralPath $Marker -Raw).Trim()
 }
 
-function Get-LogPath { return Join-Path $env:APPDATA 'Nemetschek\Vectorworks\2026\VW User Log.txt' }
+function Get-LogPath {
+    # 版はプロセスの名前（Vectorworks2025.exe / Vectorworks2026.exe）から取る。
+    $p = Get-Process -Id (Get-VwPid) -ErrorAction SilentlyContinue
+    $year = if ($p -and $p.ProcessName -match '(\d{4})$') { $Matches[1] } else { '2026' }
+    return Join-Path $env:APPDATA "Nemetschek\Vectorworks\$year\VW User Log.txt"
+}
 
 function Show-Log([int64]$from) {
     $path = Get-LogPath
@@ -296,6 +303,37 @@ switch ($Command) {
         }
         $logStart = 0
         Show-Log ([Math]::Max(0, (Get-Item -LiteralPath (Get-LogPath)).Length - 3000))
+    }
+    'post' {
+        # 閉じるボタン（題の × ）にあたるものを、ボタンを押さずに送る。-Title に送り方:
+        #   sysclose = WM_SYSCOMMAND SC_CLOSE（× を押したのと同じ道）/ close = WM_CLOSE / cancel = WM_COMMAND IDCANCEL
+        $vw = Get-VwPid
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ((Get-Dialogs $vw).Count -eq 0 -and $sw.Elapsed.TotalSeconds -lt $TimeoutSec) { Start-Sleep -Milliseconds 30 }
+        $d = Get-Dialogs $vw
+        if ($d.Count -eq 0) { Say 'ダイアログが無い'; exit 4 }
+        Say ("ダイアログを見つけた: 開始から {0} ms marker={1}" -f $sw.ElapsedMilliseconds, (Read-Marker))
+        Show-Window $d[0]; Show-Controls $d[0]
+        $sysmenu = (([VwDlg]::GetWindowLongW($d[0], -16)) -band 0x00080000) -ne 0
+        Say ("WS_SYSMENU={0}" -f $sysmenu)
+        Start-Sleep -Milliseconds $SettleMs
+        switch ($Title) {
+            'sysclose' { $m = 0x0112; $w = [IntPtr]0xF060 }
+            'close' { $m = 0x0010; $w = [IntPtr]::Zero }
+            'cancel' { $m = 0x0111; $w = [IntPtr]2 }
+            default { Say "送り方が分からない: $Title"; exit 2 }
+        }
+        $sw.Restart()
+        $ok = [VwDlg]::PostMessageW($d[0], [uint32]$m, $w, [IntPtr]::Zero)
+        Say ("PostMessage({0}) = {1} lastError={2}" -f $Title, $ok, [VwDlg]::GetLastError())
+        while ($sw.Elapsed.TotalSeconds -lt 10) {
+            if (-not [VwDlg]::IsWindow($d[0]) -or -not [VwDlg]::IsWindowVisible($d[0])) { Say ("閉じた: 送ってから {0} ms" -f $sw.ElapsedMilliseconds); break }
+            Start-Sleep -Milliseconds 20
+        }
+        if ([VwDlg]::IsWindow($d[0]) -and [VwDlg]::IsWindowVisible($d[0])) { Say '10 秒たっても閉じない'; Show-Window $d[0] }
+        Start-Sleep -Seconds 1
+        Say ("1 秒後 marker=" + (Read-Marker))
+        foreach ($h in (Get-Dialogs $vw)) { Say '残っている / 次のダイアログ:'; Show-Window $h; Show-Controls $h }
     }
     'busy' {
         $vw = Get-VwPid
