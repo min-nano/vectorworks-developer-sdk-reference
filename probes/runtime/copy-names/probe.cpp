@@ -229,28 +229,66 @@ namespace
 		return gSDK->SaveActiveDocumentPath(id);
 	}
 
-	// 先頭の 400 バイトから VW<版> を読む。0 = 読めない。
+	// 先頭の 400 バイトから VW<版> を読む。0 = 読めない。先頭には「VW27.0.0 VW30.0.0」のように
+	// 作った版と保存した版が並ぶので、**最後の**ものを保存した版とする（#334 の Windows で、
+	// 最初のものを読んで 2025 で保存されたファイルを古い版と取り違えた）。
 	int CnVersionOf(const cnfs::path& p)
 	{
 		std::ifstream in(p, std::ios::binary);
 		std::string head(400, '\0');
 		in.read(&head[0], 400);
+		int last = 0;
 		for (std::size_t at = head.find("VW"); at != std::string::npos;
 			 at = head.find("VW", at + 1))
 		{
 			const int v = std::atoi(head.c_str() + at + 2);
 			if (v >= 10 && v < 60)
-				return v;
+				last = v;
 		}
-		return 0;
+		return last;
 	}
 
-	cnfs::path CnFindOld(vwprobe::Report& probe, const cnfs::path& temp)
+	// 前面の図面を ISDK::ExportDocument で古い版として書き出す（メニューの「取り出す」を開くと
+	// 落ちる Windows で古い版の見本を作るため。#291）。version の意味が分からないので、
+	// 版の番号と年の両方を試し、書けたファイルの版を読む。
+	cnfs::path CnExportOld(vwprobe::Report& probe, const cnfs::path& dir, int current)
+	{
+		std::error_code ec;
+		CnOpened doc = CnOpen(probe, "OLD", nullptr);
+		cnfs::path made;
+		for (const int v : {current - 1, current - 1 + 1995, current - 2, current - 2 + 1995})
+		{
+			const cnfs::path out = dir / ("export-" + std::to_string(v) + ".vwx");
+			Filing::IFileIdentifierPtr id(IID_FileIdentifier);
+			id->Set(TXString(CnUtf8(out).c_str()));
+			const auto t0 = std::chrono::steady_clock::now();
+			const bool ok = gSDK->ExportDocument(id, static_cast<short>(v));
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+								std::chrono::steady_clock::now() - t0)
+								.count();
+			const bool exists = cnfs::exists(out, ec);
+			const int got = exists ? CnVersionOf(out) : 0;
+			probe.log("ExportDocument(version=" + std::to_string(v) + ")=" + CnFlag(ok) + " (" +
+					  std::to_string(ms) + " ms) ファイル=" + CnFlag(exists) +
+					  " 保存した版=" + std::to_string(got));
+			if (made.empty() && exists && got > 0 && got < current)
+				made = out;
+		}
+		CnClose(probe, doc);
+		return made;
+	}
+
+	cnfs::path CnFindOld(vwprobe::Report& probe, const cnfs::path& temp, int current,
+						 const cnfs::path& dir)
 	{
 		std::error_code ec;
 		const cnfs::path given = temp / "VwSdkProbes-copy-names-old.vwx";
 		if (cnfs::exists(given, ec))
 			return given;
+		probe.log("いまの版（見本を保存したファイル）=" + std::to_string(current));
+		const cnfs::path exported = CnExportOld(probe, dir, current);
+		if (!exported.empty())
+			return exported;
 		Filing::IFolderIdentifierPtr folder(IID_FolderIdentifier);
 		folder->Set(kApplicationFolder, false);
 		TXString app;
@@ -271,7 +309,7 @@ namespace
 				continue;
 			const int v = CnVersionOf(it->path());
 			seen.insert(v);
-			if (v > bestVersion && v < 30)
+			if (v > bestVersion && v < current)
 			{
 				best = it->path();
 				bestVersion = v;
@@ -423,7 +461,7 @@ VW_PROBE("copy-names", "コピーの図面のパスの重なり",
 #endif
 
 	// ---- 古い版
-	const cnfs::path old = CnFindOld(probe, temp);
+	const cnfs::path old = CnFindOld(probe, temp, CnVersionOf(ro), base / "out");
 	if (old.empty())
 	{
 		probe.fail("古い版の見本が無い");
