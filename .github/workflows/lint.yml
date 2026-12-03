@@ -147,10 +147,13 @@ jobs:
       #                  間違えると **cancelled を「プローブがコンパイルできていない」と
       #                  報告して PR を赤くする**（#89）か、自分のプローブが載らない
       #                  ビルドを待って緑にしてしまう。
+      #   probe-vw2026   `vw2026 install` に渡す zip の形とマニフェスト（scripts/probe-vw2026.sh）。
+      #                  間違えると**公開は成功するのに実機の CLI が拒否する**。
       - name: Run the CI script unit tests
         run: |
           bash scripts/tests/open-prs.test.sh
           bash scripts/tests/wait-successor.test.sh
+          bash scripts/tests/probe-vw2026.test.sh
           python3 scripts/tests/check-md-links.test.py
 
       # Findings/ の結論から Metrics/ の節へは数百本のアンカーを張っている。Metrics の
