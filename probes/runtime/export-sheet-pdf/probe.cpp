@@ -17,8 +17,8 @@
 //	[issue #334] Windows で同じことを測るために足したもの:
 //	  * 書けないフォルダ … Windows では std::filesystem::permissions は読み取り専用の属性を
 //	    付けるだけでファイルの作成を止めないので、icacls で自分の書き込み（WD・AD）を拒む。
-//	  * 後ろの図面 … シートレイヤのある後ろの図面が無ければ、OpenDocumentPath(nullptr) で新規の
-//	    図面を開いて前面にし、S1・S2 を作った図面を後ろにする（最後に閉じる）。
+//	  * 後ろの図面 … シートレイヤのある後ろの図面が無ければ、前面を一時ディレクトリの
+//	    VwSdkProbes-export-pdf-back.vwx へ保存する。それを外から開いて、もう一度走らせる。
 //	  * 文字の取り出し … S1 に日本語と数字の文字（「構造用 垂木 軒高 工 2,685」）を足す。
 //
 
@@ -497,16 +497,18 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 			backHasSheets = backHasSheets || !EpSheets().empty();
 		}
 		gSDK->SwitchToOpenFile(firstRef);
+		// 呼び出しの中で新規を開いてから後ろの図面へ SwitchToOpenFile すると、VW 2025 / Windows
+		// では Vectorworks ごと落ちた（1 回）。そこで後ろの図面は外から開いてもらう: 前面を
+		// 保存しておき、次の実行の前に Vectorworks2025.exe <このパス> で開く。
 		if (!backHasSheets)
 		{
-			const auto t0 = std::chrono::steady_clock::now();
-			const bool opened = gSDK->OpenDocumentPath(nullptr, false);
-			openedRef = EpActiveRef();
-			startRef = openedRef;
-			probe.log("後ろにシートのある図面が無いので OpenDocumentPath(nullptr)=" +
-					  EpFlag(opened) + " 所要=" + std::to_string(EpMs(t0)) +
-					  "ms 前面 fileRef=" + std::to_string(openedRef));
-			EpLogDocs(probe, "新規を開いた後");
+			const epfs::path back = epfs::temp_directory_path(ec) / "VwSdkProbes-export-pdf-back.vwx";
+			Filing::IFileIdentifierPtr id(Filing::IID_FileIdentifier);
+			id->Set(TXString(EpUtf8(back).c_str()));
+			const GSError err = gSDK->SaveActiveDocumentPath(id);
+			probe.log("後ろにシートのある図面が無い。前面を保存した GSError=" +
+					  std::to_string(static_cast<long>(err)) + " " + EpUtf8(back) +
+					  "（外から開いてから、もう一度走らせる）");
 		}
 	}
 
