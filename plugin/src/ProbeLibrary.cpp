@@ -290,32 +290,35 @@ namespace vwprobe
 		// issue #339（調査の間だけ）: 殻の隣の `VwSdkProbes.omit.txt` に 1 行 1 名で書いた名前を
 		// **登録しない**。#335・#338 は周ごとに殻を作り直して名前を外したが、Windows は CI で
 		// しか組めないので、1 本のビルドのまま、置くファイルだけで周を切り替える。
+		std::vector<SFunctionDef> BuildActiveTable()
+		{
+			std::vector<std::string> omit;
+			const std::filesystem::path list =
+				std::filesystem::path(ThisModulePath()).parent_path() / "VwSdkProbes.omit.txt";
+			std::ifstream in(list);
+			for (std::string line; std::getline(in, line);)
+			{
+				while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+					line.pop_back();
+				if (!line.empty())
+					omit.push_back(line);
+			}
+			std::vector<SFunctionDef> t;
+			for (size_t i = 0; i < kFunctionCount; ++i)
+			{
+				bool skip = false;
+				for (const std::string& o : omit)
+					skip = skip || o == kFunctions[i].fName;
+				if (!skip)
+					t.push_back(kFunctions[i]);
+			}
+			t.push_back(kFunctions[kFunctionCount]); // 終端
+			return t;
+		}
+
 		const std::vector<SFunctionDef>& ActiveTable()
 		{
-			static const std::vector<SFunctionDef> table = [] {
-				std::vector<std::string> omit;
-				const std::filesystem::path list =
-					std::filesystem::path(ThisModulePath()).parent_path() / "VwSdkProbes.omit.txt";
-				std::ifstream in(list);
-				for (std::string line; std::getline(in, line);)
-				{
-					while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
-						line.pop_back();
-					if (!line.empty())
-						omit.push_back(line);
-				}
-				std::vector<SFunctionDef> t;
-				for (size_t i = 0; i < kFunctionCount; ++i)
-				{
-					bool skip = false;
-					for (const std::string& o : omit)
-						skip = skip || o == kFunctions[i].fName;
-					if (!skip)
-						t.push_back(kFunctions[i]);
-				}
-				t.push_back(kFunctions[kFunctionCount]); // 終端
-				return t;
-			}();
+			static const std::vector<SFunctionDef> table = BuildActiveTable();
 			return table;
 		}
 	} // namespace
