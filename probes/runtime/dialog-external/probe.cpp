@@ -816,8 +816,8 @@ namespace
 		if (path != nullptr)
 		{
 			gSDK->AddAfterSwapObject(path);
-			MCObjectHandle member =
-				gSDK->CreateCustomObjectPath("StructuralMember", path, nullptr, true);
+			// 2025 の SDK は doRegen の引数を持たない（2026 は既定 true）ので渡さない。
+			MCObjectHandle member = gSDK->CreateCustomObjectPath("StructuralMember", path, nullptr);
 			if (member != nullptr)
 			{
 				made = true;
