@@ -160,6 +160,9 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
    リリースノートに**そのビルドに入っているプローブの表**が必ず載っている。
    - macOS: `VwSdkProbes.vwlibrary.zip`
    - Windows: `VwSdkProbes.vlb.zip`
+   - **コマンドラインプラグイン（`vw2026`）が入っている計算機なら、
+     `vw2026 install sdk-probes@latest` で入れる・更新するのが早い**（下記
+     「コマンドラインプラグイン（`vw2026 install`）で入れる」）。次の 3 の手作業が要らない。
 3. **入れる（初回だけ）。** 2 回目以降は手で入れ直さなくてよい（下記「自動アップデート」）
    ——ただし**入れ替えを始めるのは人**で、ピッカーの先頭項目を選んだときだけである
    （**起動時には確認しない**）。
@@ -254,6 +257,57 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
    環境・手順・ログの要点・表は `Metrics/` の同じトピックへ書く。**役目を終えたプローブは
    消す**——何をどの順で呼んだか（コードの要点）を消す前に Metrics へ写す（CLAUDE.md
    「調査のフロー」・[`Metrics/README.md`](../Metrics/README.md)）。
+
+## コマンドラインプラグイン（`vw2026 install`）で入れる
+
+公開ビルドは、コマンドラインプラグイン
+（[vectorworks-plugin-command-line-interface](https://github.com/min-nano/vectorworks-plugin-command-line-interface)）の
+**`vw2026 install` でそのまま入れられる形**でも出ている。名前は **`sdk-probes`** で、
+同リポジトリの min-nano のレジストリ（`registry/vw2026.json`）に載っている。記法と
+提供側への要件の真実は同リポジトリの `docs/registry.md`。
+
+```sh
+# シェルの設定ファイルに書いておく（min-nano のレジストリ）
+export VW2026_REGISTRY=https://raw.githubusercontent.com/min-nano/vectorworks-plugin-command-line-interface/main/registry/vw2026.json
+# Vectorworks を終了してから（動いていると何もせずに終わる）
+vw2026 install sdk-probes@latest
+# {"outcome":"installed","name":"sdk-probes","requested":"latest","tag":"probes-<ビルド ID>",…}
+vw2026 install sdk-probes@probes-0123456789ab   # 特定のビルドに戻す（残っている間だけ）
+vw2026 uninstall sdk-probes
+```
+
+| リリース | 中身 | 何のため |
+| --- | --- | --- |
+| `probes-<ビルド ID>`（ビルドごと。プレリリース） | 2 つの zip ＋ マニフェスト `vw2026.json` | **CLI が入れる実体。** CLI はタグを再利用しない前提で「入っているものと同じタグなら取り直さない」ので、ビルドごとに別のタグにしてある |
+| `probes`（転がり） | これまでどおりの zip・本文・`VwSdkProbes.release-info.txt` ＋ **同じ `vw2026.json`** | `@latest` が読む場所。マニフェストの資産は絶対参照で上のビルドごとのリリースを指すので、どちらから読んでも同じ zip が入る |
+
+- **タグはビルド ID から決まる**（上記「新旧は『ビルド ID』で比べる」）。同じ顔ぶれで
+  作り直したときは同じタグになるので、**既にあるビルドごとのリリースは作り直さない**
+  （同じタグの中身を変えない）。`vw2026 install sdk-probes@latest` はそのとき
+  `up_to_date` で終わる——中身の材料が同じなのだから、それで正しい。
+- **ビルドごとのリリースは新しいものから 30 本だけ残す**（`probe-build.yml` の
+  「Prune old per-build releases」）。古いタグを指定して戻せるのはその間だけ。
+- **入る場所は `<Plug-Ins>/sdk-probes/`**（フォルダ名はレジストリの名前で決まる）。
+  殻は本体とカタログを自分の隣から探すので、どのフォルダに入っても動く。
+  **手で入れた `VwSdkProbes` が Plug-Ins の直下に残っていれば、先に消す**——二重に
+  入れないのは利用者の責任（CLI は同名のフォルダへの上書きしか防がない）。
+- **zip の形は CLI の規則に合わせて公開の前に確かめる**（直下にモジュールが丁度 1 つ・
+  シンボリックリンク無し・`\` 区切り無し。[`scripts/probe-vw2026.sh`](../scripts/probe-vw2026.sh)
+  の `check-zip`。単体テストは `scripts/tests/probe-vw2026.test.sh`）。
+- **ターゲットは `macos-arm64` と `windows-x64` だけ**（mac の殻は arm64 のみでビルドして
+  いる）。Intel の Mac では CLI が「この環境には非対応」で止まる。フックは持たない
+  （フォルダの外に何も置かない）。
+- **CLI の更新は Vectorworks を止めて行う**（`vw2026 install` は動いている Vectorworks の
+  プラグインを置き換えない）。だから**プローブだけの入れ替えに再起動が要らない道は、
+  当面は自前のアップデータ**（ピッカーの先頭項目・ブリッジの `vw_update`）**のまま残す**
+  ——CLI の側で動かしたままの入れ替えを設計中で、それが入るまでは併用する。
+  CLI の提供側への要件には「独自のアップデータと併用しない」があり、これはそれを
+  承知の上での過渡期の扱いである。
+  - 併用したときの食い違いは 1 つだけ: 自前のアップデータで入れ替えても、CLI の
+    インストールの記録（`vw2026-install.json`）のタグは古いままになる。次の
+    `vw2026 install sdk-probes@latest` は「タグが違う」として最新を入れ直すだけで、害は無い。
+  - 自前のアップデータは**いま読み込まれている殻の隣**へ置くので、`<Plug-Ins>/sdk-probes/`
+    に入っていればそこを入れ替える。
 
 ## ローカルの Claude Code から操作する（MCP ブリッジ）
 
@@ -725,6 +779,35 @@ Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・�
 - **SDK をリンクするモジュールは `plugin_module_ver()` と `DefaultPluginVWRIdentifier()` を
   定義する。** 本体も libVWSDK.a を自分でリンクするので必要（Findings に理由と実際の
   リンクエラー）。
+
+## Vectorworks 2025 で確かめるとき（mac）
+
+公開ビルド（転がりタグ `probes`）は **Vectorworks 2026 用だけ**である。2025 しか入っていない
+Mac で測るときは、"Probe plug-in" を入力 **`vw_year: 2025`** で dispatch し、run の成果物
+**`vwlibrary-zip`** を手で入れる（[#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
+
+- **2025 のビルドは公開しない。** 転がりタグは 1 つで、2026 の実機の自動アップデートもそれを
+  取りに行くので、上書きすると版の合わないプラグインへ入れ替わってしまう。mac だけを作り、
+  待ち行列も 2026 と分けてある（`.github/workflows/probe-build.yml`）。
+- **手元（Command Line Tools）では 2025 の SDK をビルドできない**——2025 の mac の SDK の
+  ヘッダは clang 19 以降で止まる（`Kernel/Base/TypesArray.h` の `TXGenericArray<T>::SetSize`）。
+  CI は Xcode 16.2 で組むので通る。
+- 調査中の PR のプローブや殻の直しを載せるなら、**そのブランチを `ref` に** dispatch する
+  （ワークフローはその ref のものが使われ、集約はその木の `probes/runtime/` を群 `main` として拾う）。
+
+```bash
+gh workflow run probe-build.yml --ref <ブランチ> -f vw_year=2025
+gh run download <run id> -n vwlibrary-zip -D <置き場>
+# Vectorworks 2025 を終了してから
+ditto -x -k <置き場>/VwSdkProbes.vwlibrary.zip "$HOME/Library/Application Support/Vectorworks/2025/Plug-ins"
+```
+
+- zip は runner 上で作ったもの（実行権限とアドホック署名が残る）なので、`codesign` し直さずに
+  そのまま入れてよい（素のファイルの成果物 `VwSdkProbes-mac` は使わない。上記「Upload the
+  plug-in files」のコメント）。
+- **MCP ブリッジはそのまま使える**（スプールは版に依らない）。ただし `vw_install` /
+  `vw_update` / ピッカー先頭の入れ替えは**公開ビルド（2026）を取りに行く**ので使わない。
+  `vw_launch` の既定も 2026 なので、Vectorworks 2025 は人に起動してもらうか `open -a` で起動する。
 
 ## ローカルでビルドする
 
