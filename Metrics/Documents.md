@@ -832,6 +832,91 @@ VW 同梱ライブラリのコピー（270 MB。図形 5 個で、大半はテ�
 - `OpenDocumentPath` は確認を出さずにコピーで開き、戻り値は `true` だった。
 - 変換後の名前のファイル（`v2024 v2026.vwx`）は、開いた時点では**元のフォルダにできない**。
 
+### 同じ名前のコピーを 2 枚開いた実測（#326）
+
+**Windows**: VW 2025（30.8.0 build 841679）/ Windows 11 Pro 10.0.26300（ARM64 の仮想マシン）。2026-12-04。VW は High で動く。
+プローブ `copy-names`（PR #331 のコミット `4457fa7`。2025 の SDK でビルドした本体 `cb801d773684`）を、ブリッジの `vw_run_probe`
+（`new_document=true`）で 3 回走らせた。1 回目（本体 `ff456b963fcd`・コミット `f05e31e`）は古い版の見本を取り違え、2 回目は見本を作れず、
+3 回目で古い版まで測れた。無題・読み取り専用・使用中の結果は 3 回とも同じ形だった。
+
+手順（コードの要点）:
+
+1. 無題: `OpenDocumentPath(nullptr, false)` で 3 枚（U1〜U3）→ 2 枚目を閉じて U4 → U4 を閉じて U5 → 全部閉じて U6。U6 を `a\ro.vwx` へ保存して見本にする。
+   開くたびに `CreateLayer` で固有の名前のレイヤ（目印 `cn-<連番>-<札>`）を足す。
+2. 種類ごとに、`<作業用>\a\<名前>.vwx`（A）・`<作業用>\b\<名前>.vwx`（B）・`<作業用>\a\<別の名前>.vwx`（X）・もう一度 A（A2）を
+   `OpenDocumentPath(<P>, false)` で開き、`GetOpenFilesList` のパス・`fFileRef`・`fIsInMemoryOnly` を並べる。
+   開いた全部へ `SwitchToOpenFile(fileRef)` → 前面の目印のレイヤを読む（行きと帰りの 2 往復）。
+   A を `CloseDocument()` で閉じて同じことをし、A をもう一度開く（A3）。B を `<作業用>\out\<名前>-saved.vwx` へ `SaveActiveDocumentPath`。
+3. 読み取り専用は属性で（`permissions` で書き込みを外す）。使用中はプローブ自身が `FileAccess.ReadWrite`・`FileShare.Read` で握る。
+4. 古い版の見本: 1 回目は `Libraries` の中の小さな `.vwx` のうち、先頭の最初の `VW<版>` が 30 未満のもの
+   （`Defaults\ConnectCAD\Device\Devices.vwx`。先頭は `VW27.0.0 VW30.0.0`——2022 で作り 2025 で保存したもの）を選んだ。
+   2 回目は新規の図面を `ExportDocument(<P>, version)` で書き出した。3 回目は 2 回目に書けた `export-29.vwx` を
+   `%TEMP%\VwSdkProbes-copy-names-old.vwx` に置いた。
+
+無題（1 回目）:
+
+| 段 | 開いている無題（fileRef: パス） |
+| --- | --- |
+| 走り出し | 2: 名称未設定 1 |
+| U1〜U3 | 5: 名称未設定 2・6: 名称未設定 3・7: 名称未設定 4 |
+| U2 を閉じて U4 | 5・7・**8: 名称未設定 5** |
+| U4 を閉じて U5 | 5・7・**9: 名称未設定 6** |
+| 全部閉じて U6 | **10: 名称未設定 7** |
+
+- 2 回目は「名称未設定 8」から始まった（同じ起動の続き）。
+
+読み取り専用・使用中（1 回目。`<作業用>` は `%TEMP%\VwSdkProbes-copy-names-17963406474`）:
+
+| 開いたもの | 読み取り専用のパス | 使用中のパス | 所要 |
+| --- | --- | --- | --- |
+| A `a\ro.vwx` / `a\held.vwx` | `C:\Program Files\VW2025\ro コピー 1` | `…\held コピー 1` | 804 / 839 ms |
+| B `b\ro.vwx` / `b\held.vwx` | `ro コピー 2` | `held コピー 2` | 929 / 1038 ms |
+| X `a\other.vwx` / `a\held2.vwx` | `other コピー 1` | `held2 コピー 1` | 1031 / 1181 ms |
+| A2（A をもう一度） | `ro コピー 3` | `held コピー 3` | 905 / 1098 ms |
+| A を閉じた後の A3 | `ro コピー 4` | `held コピー 4` | 858 / 894 ms |
+
+- どれも `OpenDocumentPath` は `true`・確認なし・`fIsInMemoryOnly=yes`。
+- B を保存すると、B だけがそのパス・`fIsInMemoryOnly=no` になった（`GSError=0`）。
+- `SwitchToOpenFile` はすべて `true` で、前へ出た図面の目印は名指した図面のものと一致した（A を閉じる前と後）。
+
+古い版の見本:
+
+| 回 | 見本 | `OpenDocumentPath` |
+| --- | --- | --- |
+| 1 | `Devices.vwx`（先頭の版を 27 と読んだ。実は 2025 で保存） | 4 つとも `false`（1〜9 ms）。図面は増えない |
+| 2 | `ExportDocument` で作る（下） | —（30 未満の版が読めず、見本なしで終えた） |
+| 3 | `ExportDocument(…, 29)` の書いたファイル | 開けた（下） |
+
+`ExportDocument`（2 回目。前面は新規の無題 1 枚。保存した版は先頭の `VW<版>` で読んだので、どれも 0）:
+
+| `version` | 戻り値 | 所要 | ファイル | 先頭の文字 |
+| --- | --- | --- | --- | --- |
+| 29 | `true` | 69 ms | 30,685 バイト | `VectorWorks 220` |
+| 2024 | `false` | 0 ms | 無い | — |
+| 28 | `true` | 40 ms | 30,619 バイト | `VectorWorks 217` |
+| 2023 | `false` | 0 ms | 無い | — |
+
+- 2025 が保存した `.vwx` の先頭は `VW27.0.0 VW30.0.0`（`Devices.vwx`）の形だった。
+- `ISDK.h:2711` の宣言 `ExportDocument(IFileIdentifier* fileID, short version)` に説明のコメントは無い（`sdk-grep`）。
+
+古い版（3 回目。`<作業用>` は `%TEMP%\VwSdkProbes-copy-names-17963420956`。見本は 29 の書き出し）:
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a\old.vwx` | `C:\Program Files\VW2025\old_v2025.vwx` | 46 | 1237 ms |
+| B `b\old.vwx` | **`C:\Program Files\VW2025\old_v2025.vwx`**（A と同じ） | 47 | 1029 ms |
+| X `a\old2.vwx` | `old2_v2025.vwx` | 48 | 984 ms |
+| A2（A をもう一度。A は開いている） | **`old_v2025B.vwx`** | 49 | 990 ms |
+| A を閉じた後の A3 | **`old_v2025.vwx`**（B と同じ） | 50 | 1305 ms |
+| 読み取り専用の A・B・A2・A3 | `oldro_v2025.vwx`・`oldro_v2025.vwx`・`oldro_v2025B.vwx`・`oldro_v2025.vwx` | 51〜54 | 965〜1063 ms |
+
+- どれも `true`・確認なし・`fIsInMemoryOnly=yes`。重なった 2 枚（46 と 47、47 と 50、51 と 52、52 と 54）への `SwitchToOpenFile` は
+  どれも `true` で、目印は名指したほうのものだった。
+- B（47）を `out\old-saved.vwx` へ保存すると、47 だけがそのパス・`fIsInMemoryOnly=no` になり、50 は `old_v2025.vwx` のまま残った。
+
+**mac**: プローブではまだ測っていない。CLI のプラグインの実機の確認（[plugin-command-line-interface#100](https://github.com/min-nano/vectorworks-plugin-command-line-interface/pull/100)。
+VW 2026）で、古い版（2024）の同じ名前の 2 つがどちらも `/Applications/VW2026/old v2026.vwx`、読み取り専用の 2 つが `ro コピー 1`・`ro コピー 2` だった。
+
 ### `fIsInMemoryOnly=yes` の図面を自分のパスへ上書き保存した実測
 
 | 前面の図面 | 保存先 | `GSError` | ダイアログ | どうなるか |
