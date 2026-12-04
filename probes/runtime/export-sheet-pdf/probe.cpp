@@ -390,7 +390,12 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 	MCObjectHandle s1 = gSDK->CreateLayer("VwSdkProbes S1", kLayerSheet);
 	gSDK->CreateTextBlock("VwSdkProbes S1", WorldPt(0, 0), false, 0);
 	const char* jp = reinterpret_cast<const char*>(u8"構造用 垂木 軒高 工 2,685");
-	gSDK->CreateTextBlock(TXString(jp), WorldPt(0, -20), false, 0);
+	// エンコーディングを明示する（VW 2025 / Windows の SDK で既定のまま
+	// 渡すと、UTF-8 のバイトが 1 文字ずつ Latin の文字になった）。
+	const TXString jpText(jp, ETXEncoding::eUTF8);
+	const std::string jpLen = std::to_string(jpText.GetLength());
+	probe.log("日本語の文字の長さ=" + jpLen + "（17 なら正しい）");
+	gSDK->CreateTextBlock(jpText, WorldPt(0, -20), false, 0);
 	MCObjectHandle s2 = gSDK->CreateLayer("VwSdkProbes S2", kLayerSheet);
 	gSDK->CreateTextBlock("VwSdkProbes S2", WorldPt(0, 0), false, 0);
 	if (s1 == nullptr || s2 == nullptr)
@@ -544,7 +549,8 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		epfs::create_directories(dir, ec);
 
 		MCObjectHandle backLayer = gSDK->GetCurrentLayer();
-		// 前面でない図面のシートの名前を、前面から渡す。**前面に同じ名前のシートが無いもの**を選ぶ。
+		// 前面でない図面のシートの名前を、前面から渡す。
+		// **前面に同じ名前のシートが無いもの**を選ぶ。
 		probe.log("SwitchToOpenFile(" + std::to_string(startRef) +
 				  ")=" + EpFlag(gSDK->SwitchToOpenFile(startRef)));
 		std::vector<std::string> frontNames;
