@@ -486,10 +486,14 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 	}
 	EpLogFolder(probe, front, "前面の出力");
 
-	// 8.5 [#334] シートレイヤのある後ろの図面が無ければ、新規の図面を開いて前面にし、S1・S2 の
-	//     図面を後ろにする。開いた図面は最後に閉じる。
+	// 8.5 [#334] シートレイヤのある後ろの図面が無ければ、前面を保存して、外から開いてもらう
+	//     （次の実行の前に Vectorworks2025.exe <このパス> で開く）。
+	//     VW 2025 / Windows では、現在のレイヤがシートレイヤのまま SwitchToOpenFile で別の図面へ
+	//     切り替えると Vectorworks ごと落ちた（2 回）。切り替える前にデザインレイヤへ戻す。
 	Sint32 startRef = firstRef;
 	Sint32 openedRef = -1;
+	gSDK->SetCurrentLayer(firstLayer);
+	EpLogState(probe, "デザインレイヤへ戻した");
 	{
 		bool backHasSheets = false;
 		for (const EpDoc& d : EpDocs())
@@ -500,11 +504,7 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 			backHasSheets = backHasSheets || !EpSheets().empty();
 		}
 		gSDK->SwitchToOpenFile(firstRef);
-		// 呼び出しの中で新規を開いてから後ろの図面へ SwitchToOpenFile すると、VW 2025 / Windows
-		// では Vectorworks ごと落ちた（1 回）。そこで後ろの図面は外から開いてもらう: 前面を
-		// 保存しておき、次の実行の前に Vectorworks2025.exe <このパス> で開く。
-		gSDK->SetCurrentLayer(firstLayer);
-		EpLogState(probe, "デザインレイヤへ戻した");
+		EpLogState(probe, "後ろの図面を見て戻った");
 		if (!backHasSheets)
 		{
 			const epfs::path back =
