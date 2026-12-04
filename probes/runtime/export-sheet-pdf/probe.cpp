@@ -502,7 +502,8 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		// 保存しておき、次の実行の前に Vectorworks2025.exe <このパス> で開く。
 		if (!backHasSheets)
 		{
-			const epfs::path back = epfs::temp_directory_path(ec) / "VwSdkProbes-export-pdf-back.vwx";
+			const epfs::path back =
+				epfs::temp_directory_path(ec) / "VwSdkProbes-export-pdf-back.vwx";
 			Filing::IFileIdentifierPtr id(Filing::IID_FileIdentifier);
 			id->Set(TXString(EpUtf8(back).c_str()));
 			const GSError err = gSDK->SaveActiveDocumentPath(id);
