@@ -142,6 +142,21 @@ namespace vwprobe
 			bool active = false;
 		};
 
+		// UTF-8 の std::string ⇄ std::filesystem::path。**std::filesystem::path(std::string) を
+		// 使わない**——Windows ではその文字列を ANSI のコードページ（日本語なら CP932）で読むので、
+		// 「名称未設定 2」のような図面のパスで「No mapping for the Unicode character …」の例外が
+		// 飛び、vw_run_probe / vw_cleanup が失敗した（#334 の Windows・VW 2025）。
+		std::filesystem::path Utf8Path(const std::string& s)
+		{
+			return std::filesystem::path(std::u8string(s.begin(), s.end()));
+		}
+
+		std::string Utf8String(const std::filesystem::path& p)
+		{
+			const std::u8string u = p.u8string();
+			return std::string(u.begin(), u.end());
+		}
+
 		// 開いている図面の一覧。**1 つ閉じるたびに取得し直す**（fileRef を使い回さない）。
 		std::vector<OpenFile> OpenFiles()
 		{
@@ -166,9 +181,7 @@ namespace vwprobe
 			if (left == right)
 				return true;
 			std::error_code ec;
-			return std::filesystem::equivalent(std::filesystem::path(left),
-											   std::filesystem::path(right), ec) &&
-				   !ec;
+			return std::filesystem::equivalent(Utf8Path(left), Utf8Path(right), ec) && !ec;
 		}
 
 		bool IsSameDocument(const OpenFile& file, const OwnedDocument& owned)
@@ -194,7 +207,7 @@ namespace vwprobe
 			if (doc.savedPath.empty())
 				return;
 			std::error_code ec;
-			std::filesystem::remove(std::filesystem::path(doc.savedPath), ec);
+			std::filesystem::remove(Utf8Path(doc.savedPath), ec);
 		}
 
 		bool StillOpen(const OwnedDocument& owned)
@@ -252,8 +265,7 @@ namespace vwprobe
 		std::string FreshSavePath()
 		{
 			std::error_code ec;
-			const std::filesystem::path dir =
-				std::filesystem::path(TempDirectory()) / "VwSdkProbes-bridge-docs";
+			const std::filesystem::path dir = Utf8Path(TempDirectory()) / "VwSdkProbes-bridge-docs";
 			std::filesystem::create_directories(dir, ec);
 			if (!std::filesystem::is_directory(dir, ec))
 				return "";
@@ -267,7 +279,7 @@ namespace vwprobe
 				name += ".vwx";
 				std::filesystem::path candidate = dir / name;
 				if (!std::filesystem::exists(candidate, ec))
-					return candidate.string();
+					return Utf8String(candidate);
 			}
 			return "";
 		}
