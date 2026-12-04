@@ -780,15 +780,22 @@ Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・�
   定義する。** 本体も libVWSDK.a を自分でリンクするので必要（Findings に理由と実際の
   リンクエラー）。
 
-## Vectorworks 2025 で確かめるとき（mac）
+## Vectorworks 2025 で確かめるとき（mac・Windows）
 
 公開ビルド（転がりタグ `probes`）は **Vectorworks 2026 用だけ**である。2025 しか入っていない
-Mac で測るときは、"Probe plug-in" を入力 **`vw_year: 2025`** で dispatch し、run の成果物
-**`vwlibrary-zip`** を手で入れる（[#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
+計算機で測るときは、"Probe plug-in" を入力 **`vw_year: 2025`** で dispatch し、run の成果物
+（mac は **`vwlibrary-zip`**、Windows は **`VwSdkProbes-windows`**）を手で入れる
+（[#335](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/335)）。
 
 - **2025 のビルドは公開しない。** 転がりタグは 1 つで、2026 の実機の自動アップデートもそれを
-  取りに行くので、上書きすると版の合わないプラグインへ入れ替わってしまう。mac だけを作り、
+  取りに行くので、上書きすると版の合わないプラグインへ入れ替わってしまう。成果物だけを作り、
   待ち行列も 2026 と分けてある（`.github/workflows/probe-build.yml`）。
+- **Windows** は成果物 `VwSdkProbes-windows` の中身（`VwSdkProbes.vlb`・`.vwr`・
+  `VwSdkProbes.probes.txt`・`VwSdkProbesPayload-*.vwpayload` など）を、Vectorworks 2025 を
+  終了してから `%APPDATA%\Nemetschek\Vectorworks\2025\Plug-ins\` へそのまま置く。
+  Python の無い機では MCP サーバが起動しないので、スプール（`%TEMP%\VwSdkProbes-mcp`）へ
+  `<id>.req.json`（`{"id":…,"tool":…,"args":…}`）を `.tmp` から rename で置き、
+  `<id>.res.json` を読む（受け渡しの作法は `plugin/src/BridgeSpool.h`）。
 - **手元（Command Line Tools）では 2025 の SDK をビルドできない**——2025 の mac の SDK の
   ヘッダは clang 19 以降で止まる（`Kernel/Base/TypesArray.h` の `TXGenericArray<T>::SetSize`）。
   CI は Xcode 16.2 で組むので通る。
