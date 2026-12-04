@@ -507,6 +507,11 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		EpLogState(probe, "後ろの図面を見て戻った");
 		if (!backHasSheets)
 		{
+			// 後ろの図面にだけある名前のシートを足しておく（次の実行の前面にも S1・S2 はあるので、
+			// 「前面でない図面のシートの名前」を試すには前面に無い名前が要る）。
+			gSDK->CreateLayer("VwSdkProbes Back", kLayerSheet);
+			gSDK->CreateTextBlock("VwSdkProbes Back", WorldPt(0, 0), false, 0);
+			gSDK->SetCurrentLayer(firstLayer);
 			const epfs::path back =
 				epfs::temp_directory_path(ec) / "VwSdkProbes-export-pdf-back.vwx";
 			Filing::IFileIdentifierPtr id(Filing::IID_FileIdentifier);
@@ -539,11 +544,27 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		epfs::create_directories(dir, ec);
 
 		MCObjectHandle backLayer = gSDK->GetCurrentLayer();
-		// 前面でない図面のシートの名前を、前面（シートの名前が無い図面）から渡す。
+		// 前面でない図面のシートの名前を、前面から渡す。**前面に同じ名前のシートが無いもの**を選ぶ。
 		probe.log("SwitchToOpenFile(" + std::to_string(startRef) +
 				  ")=" + EpFlag(gSDK->SwitchToOpenFile(startRef)));
-		EpExport(probe, pdf, "前面でない図面のシート「" + names.front() + "」",
-				 dir / "back-name-from-front.pdf", {{nullptr, names.front()}});
+		std::vector<std::string> frontNames;
+		for (MCObjectHandle h : EpSheets())
+			frontNames.push_back(EpName(h));
+		std::string backOnly;
+		for (const std::string& n : names)
+		{
+			if (backOnly.empty() &&
+				std::find(frontNames.begin(), frontNames.end(), n) == frontNames.end())
+				backOnly = n;
+		}
+		if (backOnly.empty())
+			probe.log("後ろの図面にだけある名前のシートが無い（前面でない図面の名前は試さない）");
+		else
+			EpExport(probe, pdf, "前面でない図面のシート「" + backOnly + "」",
+					 dir / "back-name-from-front.pdf", {{nullptr, backOnly}});
+		// 書き出しは前面の現在のレイヤを変えることがあるので、切り替える前に戻す。
+		gSDK->SetCurrentLayer(firstLayer);
+		EpLogState(probe, "前面のレイヤを戻した");
 		probe.log("SwitchToOpenFile(" + std::to_string(d.ref) +
 				  ")=" + EpFlag(gSDK->SwitchToOpenFile(d.ref)));
 		EpLogSavedViews(probe, "fileRef " + std::to_string(d.ref));
