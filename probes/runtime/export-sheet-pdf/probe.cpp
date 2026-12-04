@@ -389,9 +389,10 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 	EpLogSavedViews(probe, "前面");
 	MCObjectHandle s1 = gSDK->CreateLayer("VwSdkProbes S1", kLayerSheet);
 	gSDK->CreateTextBlock("VwSdkProbes S1", WorldPt(0, 0), false, 0);
-	const char* jp = reinterpret_cast<const char*>(u8"構造用 垂木 軒高 工 2,685");
-	// エンコーディングを明示する（VW 2025 / Windows の SDK で既定のまま
-	// 渡すと、UTF-8 のバイトが 1 文字ずつ Latin の文字になった）。
+	// 「構造用 垂木 軒高 工 2,685」。\u で書く——Windows の CI のコンパイラはソースを UTF-8 と
+	// 読まないので、u8"構造用…" と書くと 1 バイトずつ別の文字になった（長さ 33）。
+	const char* jp = reinterpret_cast<const char*>(
+		u8"構造用 垂木 軒高 工 2,685");
 	const TXString jpText(jp, ETXEncoding::eUTF8);
 	const std::string jpLen = std::to_string(jpText.GetLength());
 	probe.log("日本語の文字の長さ=" + jpLen + "（17 なら正しい）");
