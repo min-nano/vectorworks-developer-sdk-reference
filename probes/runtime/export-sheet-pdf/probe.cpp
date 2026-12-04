@@ -383,6 +383,9 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 	// 2. 前面（ブリッジの空図面）にシートレイヤを 2 枚作る。CreateLayer は現在のレイヤを切り替える
 	//    ので、文字はそのシートに乗る。
 	EpLogState(probe, "作る前");
+	// [#334] VW 2025 / Windows（描画の無い VM）では、シートレイヤが現在のレイヤの図面を描くと
+	// 落ちた（3 回）。保存する前と終わる前に、現在のレイヤを始めのデザインレイヤへ戻す。
+	MCObjectHandle firstLayer = gSDK->GetCurrentLayer();
 	EpLogSavedViews(probe, "前面");
 	MCObjectHandle s1 = gSDK->CreateLayer("VwSdkProbes S1", kLayerSheet);
 	gSDK->CreateTextBlock("VwSdkProbes S1", WorldPt(0, 0), false, 0);
@@ -500,6 +503,8 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		// 呼び出しの中で新規を開いてから後ろの図面へ SwitchToOpenFile すると、VW 2025 / Windows
 		// では Vectorworks ごと落ちた（1 回）。そこで後ろの図面は外から開いてもらう: 前面を
 		// 保存しておき、次の実行の前に Vectorworks2025.exe <このパス> で開く。
+		gSDK->SetCurrentLayer(firstLayer);
+		EpLogState(probe, "デザインレイヤへ戻した");
 		if (!backHasSheets)
 		{
 			const epfs::path back =
@@ -533,6 +538,7 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 		const epfs::path dir = base / ("doc-" + std::to_string(d.ref));
 		epfs::create_directories(dir, ec);
 
+		MCObjectHandle backLayer = gSDK->GetCurrentLayer();
 		// 前面でない図面のシートの名前を、前面（シートの名前が無い図面）から渡す。
 		probe.log("SwitchToOpenFile(" + std::to_string(startRef) +
 				  ")=" + EpFlag(gSDK->SwitchToOpenFile(startRef)));
@@ -586,6 +592,8 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 					 {{nullptr, EpStr(view)}});
 		}
 		EpLogState(probe, "名前で書き出した後");
+		gSDK->SetCurrentLayer(backLayer);
+		EpLogState(probe, "後ろの図面のレイヤを戻した");
 		EpLogFolder(probe, dir, "fileRef " + std::to_string(d.ref) + " の出力");
 		break;
 	}
@@ -595,6 +603,8 @@ VW_PROBE("export-sheet-pdf", "シートレイヤを PDF に", "IExportPDF の指
 	if (EpActiveRef() != startRef)
 		probe.log("SwitchToOpenFile(" + std::to_string(startRef) +
 				  ")=" + EpFlag(gSDK->SwitchToOpenFile(startRef)));
+	if (EpActiveRef() == firstRef)
+		gSDK->SetCurrentLayer(firstLayer);
 	EpLogState(probe, "終わり");
 	if (gSDK->IsCurrentlyBuildingAnUndoEvent())
 		probe.log("EndUndoEvent=" + EpFlag(gSDK->EndUndoEvent()));
