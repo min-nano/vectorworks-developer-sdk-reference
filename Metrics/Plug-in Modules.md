@@ -786,3 +786,40 @@ PIO の**登録**——`SParametricDef`・パラメータ定義・UUID・`IMPLEM
 
 本体はバンドルの外（殻の隣）に置いており、`codesign --deep` には含まれない。署名が無いと
 Apple Silicon の library validation に弾かれて `dlopen` が失敗する。
+
+### Windows で本体を名前の変更で入れ替えた実測（VW 2025。#342）
+
+VW 2025（30.8.0 build 841679）/ Windows 11 Pro 10.0.26300（ARM64 の仮想マシン。VW は x64 のエミュレーション）。2026-12-04。
+実機確認プラグインを 2025 の SDK でビルドしたもの（`probe-build` を `vw_year=2025` で dispatch した成果物 `VwSdkProbes-windows`）を
+`%APPDATA%\Nemetschek\Vectorworks\2025\Plug-ins\` に置いた。殻・カタログ・本体は同じ階層。殻の ID は `94376182bb4c` で、下の 2 回とも変えていない。
+移す・移し入れるは PowerShell の `[IO.File]::Move`（`MoveFileEx`）。新しいものは先に同じボリュームの作業フォルダ（`Plug-ins\.stage-342`）へ
+複製してから移し入れた。ブリッジは殻のスプールへ要求ファイルを直に置いて使った。
+
+**1 回目**（VW の pid 4500。起動してから本体 `pr331` で `copy-names` を 1 回走らせた後）:
+
+| 操作 | 結果 |
+| --- | --- |
+| 読み込み中の `VwSdkProbes.vlb` を `VwSdkProbes.vlb.renamed` へ名前の変更 | 成功（すぐ戻した） |
+| `VwSdkProbes.vlb` を `ReadWrite`・共有なしで開く | 失敗「The process cannot access the file … because it is being used by another process.」 |
+| `VwSdkProbesPayload-pr331.vwpayload`・`VwSdkProbes.probes.txt`・`VwSdkProbes.build-info.txt` を外へ | どれも成功（2・1・1 ms） |
+| ビルド `3e26e657312d` の本体 3 つ（pr303・pr331・pr345）・カタログ・`build-info` を移し入れる | どれも成功 |
+| 直後の `vw_ping` | `payload_build_id=3e26e657312d`（入れ替える前は `ff456b963fcd`）。カタログの表示も新しいビルド |
+| 直後の `vw_probes` | 3 件（`export-sheet-pdf`・`copy-names`・`dialog-external`）。どれも `available=true`。`export-sheet-pdf` は前のビルドに無かった |
+| `vw_run_probe export-sheet-pdf` | ログの見出し `本体: [pr345] … id=3e26e657312d`。最後まで走った |
+
+- 入れ替える前の一時フォルダには、1 回目の実行の複製 `VwSdkProbes-1-VwSdkProbesPayload-pr331.vwpayload`（654,336 バイト）が残っていた。
+
+**2 回目**（VW の pid 6668）: ビルド `cb801d773684` の本体 3 つ・カタログ・`build-info` を、1 つずつ「外へ → 移し入れる」で入れ替えた（2〜8 ms。どれも成功）。
+直後の `vw_probes` は `payload_build_id=cb801d773684`・`copy-names` のコミット `4457fa7`（入れ替える前は `f05e31e`）。続けて走らせた `copy-names` の
+見出しは `id=cb801d773684` で、新しいコミットでだけ足した手順（`ExportDocument`）のログが出た。
+
+**読み込み済みのモジュール**（VW の pid 608。ビルド `d5622cc7a760`。`Get-Process -Module` で `VwSdkProbes*` を読んだ）:
+
+| 時点 | 読み込み済み | 一時フォルダの複製 |
+| --- | --- | --- |
+| 起動してブリッジが架かった後 | `VwSdkProbes.vlb` だけ | 無し（前の起動の分は手で消した） |
+| `export-sheet-pdf` を 1 回走らせた後 | `VwSdkProbes.vlb` だけ | `VwSdkProbes-1-VwSdkProbesPayload-pr345.vwpayload` が残った。別のプロセスから `rm` で消せた |
+
+- それまでの 3 回の起動（pid 4500・6668）で残った複製は 11 個（`VwSdkProbes-<世代>-VwSdkProbesPayload-<群>.vwpayload`。世代は 1〜9）。
+- この間に VW は 4 回落ちた（どれも `0xc0000005`・フォールトのオフセット 0）。落ちたのはどれもプローブが図面を切り替えた・図面を描いた場面で
+  （[PDF Export](PDF%20Export.md) の #334 の節）、入れ替えの操作の最中ではない。
