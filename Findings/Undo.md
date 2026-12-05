@@ -75,18 +75,20 @@ VW 2026 / mac。実測の値・表・プローブ・潰した道は [計測記�
      積まない。図面に構造材の定義（`DefineCustomObject` が作る様式）が新しく入ったかが効いて
      いる【推定】。
   2. **前の保存のあと、プラグインのイベントだけで図面が変わった図面の、最初のメニューの
-     「保存」**（mac のみ。刻みからの `SaveActiveDocumentPath` では構造材が無ければ積まない）。
+     「保存」**（**mac のみ。Windows では積まない**——同じ手順で 3 回とも空の段なし。刻みからの
+     `SaveActiveDocumentPath` では、構造材が無ければ OS に依らず積まない）。
   - **利用者の操作に当てはめると**: 既に構造材のある図面を開いて編集し保存する、ふつうの場面では
     1 回で戻る。無題の図面に初めて入れて初めて保存した直後は、1 回目で何も戻らないことがある。
-  - 空の段が何なのかは分からない。**メニューの項目の文字はいつも「取り消し」**（mac）で、
+  - 空の段が何なのかは分からない。**メニューの項目の文字はいつも「取り消し」**（mac・Windows）で、
     1 回目で何が戻るかを知らせられない。
   - **MCP ブリッジの `vw_run_probe` は走らせた後に図面を別名保存する**ので、構造材を足した図面で
     「コマンドをまたいだ取り消し」を測ると 1 段多く見える
     （[plugin/README.md](../plugin/README.md)「ローカルの Claude Code から操作する」）。
-  - **Windows の 2 の場面は測れていない**（VM が描画で落ち、`DoMenuName` は `Save` を **-3** で
-    受け付けない。[#291](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/291)
-    で打ち切り。[Documents](Documents.md)「Windows——ほかの Vectorworks が開くファイルと、測れなかった残り」）。
-    **mac から類推しないこと。**
+  - **2 の場面は OS で違う。** Windows（VW 2026）では、別名保存・矩形 A・矩形 B の後にメニューの
+    「保存」を押しても、取り消しは B・A の順に戻り、空の段は出なかった（`DoMenuName("Undo", 0)` でも
+    メニューの「取り消し」でも同じ。3 回）。#291 では VM が描画で落ちて測れなかったものを、DirectX を
+    有効にした同じ VM で測った（[#354](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/354)。
+    [実測](../Metrics/Undo.md#保存が積む取り消しの段288)）。**OS をまたいで類推しないこと。**
 
 ## 打ち切った調査: プラグインから「もう閉じたイベント」へ Undo を掛ける
 
