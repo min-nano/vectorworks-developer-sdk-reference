@@ -66,6 +66,12 @@ pdf->SetOptions(saved);                  // 人の設定を戻す
   シートを逆順にたどり（S1 → S3）、最後に元のレイヤへ戻る。
 - GUI での表示名は「取り消し: 画面移動」（人が GUI で見た。パブリッシュの後にも同じ段が
   残っていた）。
+- **GUI の「PDF の取り出し」も段を 1 つ残す——表示名は「PDF の取り出し」**（コンピュータの
+  操作で見た）。書き出したのは現在のレイヤのシートで、API なら 0 段になる場面でも残った
+  （GUI の書き出しは、それ自体を 1 つの操作として履歴に積むと見える【推定】）。GUI の
+  ダイアログは現在のレイヤしか取り出せないので、「画面移動」が積まれる場面（現在でないシート）
+  は起きない。**GUI も何も残さないわけではない**ので、GUI に揃えるなら 1 段にまとめる
+  （下記の `kUndoOnlyViewChange`）のも筋が通る。
 - **SDK からは段が増えたことを読み取れない。** 書き出しの前後とも
   `IsCurrentlyBuildingAnUndoEvent()=no` で、現在のレイヤも変わらない。
 - **`fUpdateViewports` では変わらない**（`false` にしても 2 段）。
@@ -149,6 +155,4 @@ gSDK->EndAndRemoveUndoEvent();
 
 ## 未確認のまま残っているもの
 
-- **GUI の「PDF の取り出し」も「画面移動」の段を残すか**（パブリッシュは残す。
-  [issue #348](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/348)）。
 - **Windows で同じに振る舞うか**（[issue #334](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/334)）。
