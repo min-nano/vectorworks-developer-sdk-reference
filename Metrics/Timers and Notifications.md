@@ -941,6 +941,106 @@ Windows は下記「Windows で起動の途中・戻った後を測った実測�
 | `first` | 690 ms | 0 回 | 0 回 | 1 回 | 4759 ms | 12.8 秒 |
 | `every` | 675 ms | 0 回 | 0 回 | 1 回 | 4474 ms | 12.8 秒 |
 
+#### Windows の VW 2026 で起動の途中・ダイアログの間を測った実測
+
+**実測**（VW 2026（31.6.0 build 872399）/ Windows 11 Pro ARM64・仮想環境（UTM。VM の GPU を有効にした後）。
+2026-12-06。公開ビルド `4ac38e4611ee`（殻 `e9d935ae1799`、main `f3ea026`）。
+[issue #330](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/330)。）
+
+道具は #312・#316 と同じ殻の記録（`plugin/src/StartupQuit.cpp`）。札は 2 行目に `reg=init`。
+`Plug-ins` には `VwSdkProbes` だけを置いた（`cli` は置いていない）。
+
+- 「開発元不明のプラグイン」のダイアログは、VW を止めて `SavedSettingsUser.xml` の
+  `<UnknownPluginsDialog>…<Date>` を 2 日前にして出した（Windows の `VwSdkProbes` は署名が無く、一覧に
+  `VwSdkProbes` が出る）。出さない回は `Date` を今にした。
+- 起動はスタートメニューの項目から行い、終了コードはプロセスのハンドルを先に取って `WaitForExit` で取った。
+  （PowerShell の `Start-Process` で起動した 1 回は、殻が読み込まれる前の 34 秒で `0x40000015` で終わったので、
+  表から外した。）
+- 「続ける」は画面で押した。
+- 時刻は殻の読み込みからの経過。「戻る→終了」は呼び出しが戻ってからプロセスが終わるまで。
+
+| 札 | ダイアログ | 最初の刻み | `DlgO` | `HomeScreen` の行 | 呼んだ時刻 | 呼び出しの所要 | 戻る→終了 | 終了コード | `atexit` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `modal=1000` | 出す（押さない） | 26.5 秒 | 51.0 秒 | — | 52.4 秒 | 626 ms | 18〜27 秒 | `0xC0000005`（ダンプあり） | なし |
+| `modal=1000` | 出す（押さない） | 20.8 秒 | 46.4 秒 | — | 47.8 秒 | 622 ms | 18〜27 秒 | `0xC0000005`（ダンプあり） | なし |
+| `first` | 出さない | 19.2 秒 | — | — | 19.2 秒 | 54 ms | 約 49 秒 | `0xC0000005`（ダンプなし） | なし |
+| `first` | 出さない | 20.2 秒 | — | — | 20.2 秒 | 73 ms | 約 43 秒 | `0xC0000005`（ダンプなし） | なし |
+| `mark=BEFO+0` | 出して約 73 秒後に「続ける」 | 16.9 秒 | 37.2 秒 | 122.3 秒 | 125.7 秒（行の 3.4 秒後） | 1385 ms | 約 22 秒 | `0xC0000005`（ダンプあり） | なし |
+| `mark=BEFO+0` | 出さない | 21.0 秒 | — | 51.7 秒 | 56.0 秒（4.3 秒後） | 1322 ms | 30.5 秒 | 0 | あり |
+| `mark=BEFO+10000` | 出して約 15 秒後に「続ける」 | 16.6 秒 | 37.9 秒 | 62.8 秒 | 73.0 秒（10.2 秒後） | 693 ms | 27.8 秒 | 0 | あり |
+| `mark=BEFO+0` | 出さない | 23.6 秒 | — | 54.6 秒 | 58.3 秒（3.6 秒後） | 1310 ms | 31.9 秒 | 0 | あり |
+| `mark=BEFO+0` | 出して約 4 秒後に「続ける」 | 28.3 秒 | 57.7 秒 | 72.0 秒 | 74.9 秒（2.9 秒後） | 1611 ms | 36.2 秒 | 0 | あり |
+| `mark=BEFO+0` | 出して約 6 秒後に「続ける」 | 27.8 秒 | 52.4 秒 | 68.3 秒 | 71.9 秒（3.6 秒後） | 1111 ms | 29.1 秒 | 0 | あり |
+| `mark=BEFO+0` | 出さない | 20.1 秒 | — | 52.8 秒 | 56.9 秒（4.1 秒後） | 1113 ms | 30.0 秒 | 0 | あり |
+
+- 表の順に走らせた。「戻る→終了」の `modal=1000` の 2 回は、1 回ずつの値を取り分けていない。
+- 最初の刻みのとき、トップレベルの窓は `#32770`（題名なし）1 つだけで、ワークスペース名は空。
+  `first` の 2 回目は起動から約 25 秒・40 秒の時点で画面を見た。起動画面に「Cinewareをロード中...」と出たままだった。
+- `TLCh` は最初の刻みの後に 1 回届いた（26.9〜40.8 秒。ダイアログを出した回では `DlgO` の前）。
+  `first` の 2 回は呼ぶまでに届かなかった。`NWKS`・`WKSL`・`AppA` は 11 回とも 0 回。
+- 終了を呼んだ 11 回すべてで、`kNotifyBeforeApplicationQuit` は 1 回、呼び出しの最中の入り直しは 0 回、図面は 0 枚。
+- 最初の `BEFO` は `HomeScreen` の行の 55〜528 ms 後（528 ms は 1 回だけ。ほかは 148 ms 以内）。
+  `mark=BEFO+0` は最初の `BEFO` の次の刻みで呼ぶが、刻みが空いたので呼んだのは 2.9〜4.3 秒後になった。
+- **`first`（Cineware の起動待ち）**:
+  - 戻った後の刻みは記録が 7・11 回（戻って 0.7〜1.3 秒の間）で、その後の行は無い。
+  - `VW User Log.txt` にはその回の行が 1 行も増えず、Sentry のダンプも増えなかった。
+- **`modal=1000`（ダイアログの間）**:
+  - 呼び出しの最中に `TLCh` が 2 回届き、戻った後に `APSD` が 1 回届いた。
+  - 2 回目の `VW User Log.txt`（UTC）:
+    - 17:24:32 `Dialog[OPEN]: ID-10002`
+    - 17:24:34 `Terminate Application (ShellAPI::QuitApplication(false))`
+    - 17:24:40 `Terminate Application (TApplicationMain::SetDownMisc)`（VCOM の漏れの行の後）
+    - 17:24:52 `Dialog[CLOSE]: ID-10002 Return=-1`
+    - その後に `WINEXCEPTION 0xC0000005`
+  - ダイアログはプロセスが消えるまで画面に出ていた（目視）。誰もボタンを押していない。
+- **落ちた `mark=BEFO+0` の 1 回**: `VW User Log.txt` は `QuitApplication`（17:27:52）→ `SetDownMisc`（17:28:00）
+  まではほかの回と同じで、その後に Sentry の送信の行（17:28:12）がある。
+- ダイアログを出した回で「続ける」を押すと `Dialog[CLOSE]: ID-10002 Return=1` が書かれ、8〜10 秒後に
+  `HomeScreen` の行が書かれた。
+
+#### Windows の VW 2025 を GPU を有効にした後に測り直した実測
+
+**実測**（VW 2025（30.8.0 build 841679）/ Windows 11 Pro ARM64・仮想環境（UTM。VM の GPU を有効にした後。
+`d3d10warp.dll` は読み込まれていない）。2026-12-06。VW 2025 の SDK で組んだビルド `09a7846fd825`
+（殻 `e9d935ae1799`）。[issue #330](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/330)。）
+
+道具は上の 2 節と同じ殻の記録。札は 2 行目に `reg=init`。`Plug-ins` から `cli` を外し、`VwSdkProbes` だけにした。
+起動はスタートメニューの項目から行い、終了コードはプロセスのハンドルを先に取って `WaitForExit` で取った。
+
+- 殻の記録の `userlog` は VW 2026 の `VW User Log.txt` を見ていたので、`HomeScreen` などの行は VW 2025 の
+  `VW User Log.txt` から手で読んだ（秒の単位。UTC を JST に直した）。
+- 6 回とも、起動の終わりに「Vectorworksファイルの関連付け」のダイアログが出た（本文「いくつかのVectorworksファイルが
+  このVectorworksに関連付けられていません。訂正しますか？」。既定は「いいえ。そのままにしておきます。」）。
+  `VW User Log.txt` には `End of Startup` の直後に `Dialog[OPEN]: ID-10002 (RunFileTypes)`。閉じる回は「いいえ」のまま OK を
+  画面で押した（`Return=1`）。
+- 時刻は殻の読み込みからの経過。「戻る→終了」は呼び出しが戻ってからプロセスが終わるまで。
+
+| 札 | 最初の `TLCh` | `DlgO` | 最初の刻み | ダイアログを閉じた | 最初の `BEFO` | 呼んだ時刻 | 呼び出しの所要 | 戻る→終了 | 終了コード | `atexit` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `first` | 54.9 秒 | 83.1 秒 | 84.7 秒 | 閉じない | — | 84.7 秒 | 3155 ms | 11.6 秒 | `0xC0000005` | なし |
+| `never`（ファイル > 終了で閉じた） | 22.1 秒 | 37.9 秒 | 39.0 秒 | 約 124 秒 | 127.2 秒 | — | — | — | 0 | — |
+| `first` | 24.0 秒 | 39.3 秒 | 40.2 秒 | 閉じない | — | 40.2 秒 | 1054 ms | 7.1 秒 | `0xC0000005` | なし |
+| `mark=BEFO+0` | 21.6 秒 | 38.3 秒 | 39.5 秒 | 約 48 秒 | 51.9 秒 | 56.7 秒 | 1628 ms | 13.0 秒 | 0 | 12.6 秒後 |
+| `mark=BEFO+0` | 21.5 秒 | 36.9 秒 | 37.9 秒 | 約 47 秒 | 50.8 秒 | 53.4 秒 | 2473 ms | 13.3 秒 | 0 | 13.0 秒後 |
+| `mark=BEFO+0` | 21.0 秒 | 38.2 秒 | 39.2 秒 | 約 47 秒 | 50.0 秒 | 53.0 秒 | 2343 ms | 13.6 秒 | 0 | 13.3 秒後 |
+
+- 表の順に走らせた。1 回目は VW の起動そのものが遅かった（`After Paramatrics PrepareEarly` 39.8 秒。2 回目以降は
+  `After Cinema4D Startup` が起動から 26.5〜30.1 秒、`End of Startup` が 42.3〜45.6 秒）。
+- 最初の刻みより前に届いた通知は 6 回とも `TLCh` と `DlgO` だけ。最初の刻みのとき、トップレベルの窓には
+  リソースマネージャ（`BCGPMiniFrame`）と本体の窓があった。
+- `VW User Log.txt` の `Dialog opened, Section = HomeScreen` はダイアログの `CLOSE` と同じ秒か 1 秒後で、最初の `BEFO` は
+  その約 2〜3 秒後。`mark=BEFO+0` で呼んだのは `HomeScreen` の行の約 7.3・5.0・5.8 秒後。
+- 終了を呼んだ 5 回すべてで、`kNotifyBeforeApplicationQuit` は 1 回、呼び出しの最中の入り直しは 0 回、図面は 0 枚。
+  呼び出しの最中に `TLCh` が 2 回、戻った直後に `APSD` が 1 回届いた。`mark=BEFO+0` の 3 回は戻った後の刻み 0 回。
+- **`first` の 2 回の `VW User Log.txt`**（1 回目。UTC）:
+  - 21:34:42 `Dialog[OPEN]: ID-10002 (RunFileTypes)`
+  - 21:34:47 `Terminate Application (ShellAPI::QuitApplication(false))`
+  - 21:34:55 `Terminate Application (TApplicationMain::SetDownMisc)`
+  - 21:34:57 `Dialog[CLOSE]: ID-10002 Return=-1`
+  - その直後に `WINEXCEPTION - FPFilter caught Windows exception 0xC0000005` と Sentry の送信の行
+  - 2 回目も同じ並び（`QuitApplication` 21:39:42 → `SetDownMisc` 21:39:47 → `CLOSE Return=-1` 21:39:48 → `WINEXCEPTION`）。
+    どちらも `vectorworks_error_handler` が残った。
+
 #### 起動を終えた目印を探した実測
 
 **実測**（VW 2026 Update 6（Build 872399）/ macOS 27.0.1・arm64。2026-11-14。殻
