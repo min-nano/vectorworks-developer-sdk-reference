@@ -175,6 +175,8 @@ VW 2026 / mac。実測の値・表・プローブ・潰した道は [計測記�
   終わらせるのは取り消しであって、`ExecuteScript` でも失敗の後始末でもない。
 - **【罠】`CompileScript` は `showDialogs=false` でも成功のダイアログを出す**（毎回）。
   構文を確かめたいだけでも人を止めるので、**呼ばずに `ExecuteScript` の戻り値で足りる**。
+- 任意のソースを走らせて失敗（行番号・理由）をダイアログなしに受け取る方法は
+  [Script Execution](Script%20Execution.md)（#350。Python は包み、VectorScript は `Error Output`）。
 
 スクリプトを実行させる口は `IVectorScriptEngine::ExecuteScript(const TXString&)` と
 `IPythonScriptEngine::ExecuteScript(const TXString&, IPythonLogger* = NULL)`（どちらも
