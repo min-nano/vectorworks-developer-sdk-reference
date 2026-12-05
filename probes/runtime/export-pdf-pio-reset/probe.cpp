@@ -94,31 +94,14 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 	}
 	gSDK->SetCurrentLayer(sheet);
 
+	// 1 回目の候補 24 種のうち、Callout は作ったときに出る「オブジェクトの設定」の後で
+	// Vectorworks ごと落ちた（NotesManager の CCalloutObjData::HandleLegacyData）。それより前に
+	// 作れたものから、kObjXPropResetBeforeExport が yes の 3 つと no の 1 つ（対照）に絞る。
 	const std::vector<std::string> candidates = {
 		"Data Tag",
 		"Drawing Label",
 		"Title Block Border",
 		"North Arrow",
-		"Graphic Scale",
-		"Revision Marker",
-		"Callout",
-		"Reference Marker",
-		"Space",
-		"Door",
-		"Window",
-		"Stair",
-		"Grid Bubble",
-		"Detail Callout",
-		"Section Marker",
-		"Interior Elevation Marker",
-		"Sheet Border",
-		"Text Callout",
-		"Column",
-		"Wall Opening",
-		"Simple Elevator",
-		"Drawing Border",
-		"Revision Cloud",
-		"Legend",
 	};
 
 	std::vector<PrObject> objects;
