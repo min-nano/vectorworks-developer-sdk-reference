@@ -289,6 +289,23 @@ VW_PROBE("export-pdf-undo", "PDF 書き出しが積む取り消しの段", "書�
 			 run();
 			 probe.log("  SetOptions(back)=" + std::to_string(pdf->SetOptions(options)));
 		 }},
+		{"R0: redo with nothing in between (control)",
+		 design,
+		 {},
+		 [&](const std::function<void()>&) { probe.log("  (no export)"); },
+		 true},
+		{"R3: redo after own event removed without exporting",
+		 design,
+		 {},
+		 [&](const std::function<void()>&)
+		 {
+			 gSDK->SetUndoMethod(kUndoSwapObjects);
+			 gSDK->NameUndoEvent("VwSdkProbes export");
+			 probe.log("  own event opened: " + EuState());
+			 probe.log("  EndAndRemoveUndoEvent=" + EuYesNo(gSDK->EndAndRemoveUndoEvent()) + " " +
+					   EuState());
+		 },
+		 true},
 		{"R1: redo after plain export, [S3,S1]",
 		 design,
 		 {"VwSdkProbes S3", "VwSdkProbes S1"},
