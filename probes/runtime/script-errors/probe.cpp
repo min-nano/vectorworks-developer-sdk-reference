@@ -35,6 +35,7 @@
 
 #include "Probe.h"
 
+#include "Interfaces/VectorWorks/Filing/IApplicationFolders.h"
 #include "Interfaces/VectorWorks/Scripting/IPythonScriptEngine.h"
 #include "Interfaces/VectorWorks/Scripting/IVectorScriptEngine.h"
 #include "VWFC/VWObjects/VWDocument.h"
@@ -42,6 +43,9 @@
 
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -243,12 +247,58 @@ namespace
 	};
 
 	// 節 1 つ分の入り／出を必ず対にする。前回落ちた節は飛ばす。
+	// -----------------------------------------------------------------------
+	// ユーザーフォルダの「Error Output」（VectorScript がエラーの行と理由を書く。mac・VW 2026 で
+	// 見つけた）。各節の前後で更新時刻と中身を比べ、変わっていれば中身をログへ出す。
+
+	std::filesystem::path SxErrorOutputPath()
+	{
+		static bool done = false;
+		static std::filesystem::path path;
+		if (done)
+			return path;
+		done = true;
+		VectorWorks::Filing::IApplicationFoldersPtr folders(
+			VectorWorks::Filing::IID_ApplicationFolders);
+		VectorWorks::Filing::IFolderIdentifierPtr dir;
+		TXString full;
+		if (!folders || folders->GetUserFolder(&dir) != kVCOMError_NoError || !dir ||
+			dir->GetFullPath(full) != kVCOMError_NoError)
+			return path;
+		const std::string utf8 = static_cast<const char*>(full);
+		path = std::filesystem::path(std::u8string(utf8.begin(), utf8.end())) / u8"Error Output";
+		return path;
+	}
+
+	struct SxErrorOutputState
+	{
+		bool exists = false;
+		std::filesystem::file_time_type time{};
+		std::string text;
+	};
+
+	SxErrorOutputState SxReadErrorOutput()
+	{
+		SxErrorOutputState st;
+		const std::filesystem::path path = SxErrorOutputPath();
+		std::error_code ec;
+		if (path.empty() || !std::filesystem::exists(path, ec))
+			return st;
+		st.exists = true;
+		st.time = std::filesystem::last_write_time(path, ec);
+		std::ifstream in(path, std::ios::binary);
+		std::ostringstream buf;
+		buf << in.rdbuf();
+		st.text = buf.str();
+		return st;
+	}
+
 	class SxStep
 	{
 	public:
 		SxStep(vwprobe::Report& probe, SxLedger& ledger, const std::string& name,
 			   const std::string& title)
-			: fLedger(ledger), fName(name)
+			: fProbe(probe), fLedger(ledger), fName(name)
 		{
 			fSkip = ledger.crashedBefore(name);
 			if (fSkip)
@@ -261,12 +311,22 @@ namespace
 			probe.log("=== " + name + ") " + title + " ===");
 			// 落ちてもログに残るように、呼ぶ前に印を出す。
 			ledger.append(name + " begin");
+			fErrorOutput = SxReadErrorOutput();
 		}
 
 		~SxStep()
 		{
-			if (!fSkip)
-				fLedger.append(fName + " end");
+			if (fSkip)
+				return;
+			const SxErrorOutputState after = SxReadErrorOutput();
+			const bool changed = after.exists != fErrorOutput.exists ||
+								 after.time != fErrorOutput.time || after.text != fErrorOutput.text;
+			if (changed)
+				fProbe.log(fName + ": Error Output 更新=yes 中身=\"" + SxOneLine(after.text) +
+						   "\"");
+			else
+				fProbe.log(fName + ": Error Output 更新=no");
+			fLedger.append(fName + " end");
 		}
 
 		SxStep(const SxStep&) = delete;
@@ -278,9 +338,11 @@ namespace
 		}
 
 	private:
+		vwprobe::Report& fProbe;
 		SxLedger& fLedger;
 		std::string fName;
 		bool fSkip = false;
+		SxErrorOutputState fErrorOutput;
 	};
 
 	// -----------------------------------------------------------------------
@@ -838,7 +900,9 @@ namespace
 		probe.log(step + ": 利用者のソース: \"" + SxOneLine(SxClip(user, 300)) + "\"");
 		SxPyResult r;
 		SxRunPython(probe, engine, step, SxWrapB64(user), {}, r);
-		const bool got = r.runLogger.out.find("SXRESULT ") != std::string::npos;
+		// 出力は Begin に渡したロガーへ届く（mac・VW 2026 で実測）。両方を見る。
+		const bool got = r.beginLogger.out.find("SXRESULT ") != std::string::npos ||
+						 r.runLogger.out.find("SXRESULT ") != std::string::npos;
 		probe.log(step + ": 包みの結果の行=" + SxHas(got) + " ダイアログ=" + SxHas(r.windows != 0));
 	}
 
@@ -955,6 +1019,12 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 		probe.fail("スクリプトエンジンを取得できなかった");
 		return;
 	}
+	{
+		const std::u8string where = SxErrorOutputPath().u8string();
+		const SxErrorOutputState now = SxReadErrorOutput();
+		probe.log("Error Output の場所=\"" + std::string(where.begin(), where.end()) +
+				  "\" 有無=" + SxHas(now.exists) + " 中身=\"" + SxOneLine(now.text) + "\"");
+	}
 
 	// ---- P: Python を素のまま --------------------------------------------------
 	SxPy(probe, ledger, py, "P01", "Python・成功（print と vs.*）",
@@ -1034,7 +1104,8 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 				"print('len=' + str(len(sx_var)))\nprint('HEX:' + sx_var.encode('utf-8').hex())\n",
 				{{"sx_var", tricky, false}}, r);
 			probe.log("A01: 一致=" +
-					  SxFlag(r.runLogger.out.find("HEX:" + expect) != std::string::npos));
+					  SxFlag(r.beginLogger.out.find("HEX:" + expect) != std::string::npos ||
+							 r.runLogger.out.find("HEX:" + expect) != std::string::npos));
 		}
 	}
 	{
@@ -1062,6 +1133,15 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 		}
 	}
 
+	SxPy(probe, ledger, py, "A05", "AddVariable・改行の無い文字列を vs.<名前> で読む",
+		 "import vs\nprint('HEX:' + vs.sx_line.encode('utf-8').hex())\n"
+		 "print('global=' + repr('sx_line' in globals()))\n",
+		 {{"sx_line", "a'b\"c\\d \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e", false}});
+	probe.log("A05: 期待する UTF-8 の 16 進=" +
+			  SxHex("a'b\"c\\d \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e"));
+	SxPy(probe, ledger, py, "A06", "AddVariableDef・vs.<名前> で読む",
+		 "import vs\nprint('def=' + repr(vs.sx_def2))\n", {{"sx_def2", "1 + 2", true}});
+
 	// ---- U: undo --------------------------------------------------------------
 	SxUndo(probe, ledger, py, "U01",
 		   "記録を開いて包みを走らせ（レイヤ 2 枚と矩形）、閉じて取り消す",
@@ -1083,6 +1163,8 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 	SxVs(probe, ledger, vsEngine, "V04", "VectorScript・実行時エラー 配列の範囲外",
 		 "PROCEDURE P;\nVAR a: ARRAY[1..2] OF INTEGER; k: INTEGER;\nBEGIN\n  k := 5;\n"
 		 "  a[k] := 1;\nEND;\nRUN(P);\n");
+	SxVs(probe, ledger, vsEngine, "V06", "VectorScript・無い手続きの呼び出し",
+		 "PROCEDURE P;\nBEGIN\n  NoSuchProcedureSx(1);\nEND;\nRUN(P);\n");
 	SxCompile(probe, ledger, vsEngine, "V05",
 			  "VectorScript・CompileScript 構文エラー（showDialogs=false）",
 			  "PROCEDURE P;\nBEGIN\n  ThisIsNotAValidCall(;\nEND;\nRUN(P);\n", false);
@@ -1094,7 +1176,9 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 	SxVs(probe, ledger, vsEngine, "X02", "VectorScript・NIL のハンドルを HMove へ",
 		 "PROCEDURE P;\nVAR h: HANDLE;\nBEGIN\n  h := GetObject('sx-no-such-object');\n"
 		 "  HMove(h, 1, 1);\nEND;\nRUN(P);\n");
-	SxPy(probe, ledger, py, "X03", "Python・素のまま sys.exit(3)（包みなし。VW ごと終わりうる）",
+	SxPy(probe, ledger, py, "X03",
+		 "Python・素のまま sys.exit(3)（包みなし。mac・VW 2026 では Py_Exit → exit() の後始末で "
+		 "CPU 100% のまま固まった。強制終了が要る）",
 		 "import sys\nprint('before')\nsys.exit(3)\n");
 
 	ledger.append("done");
