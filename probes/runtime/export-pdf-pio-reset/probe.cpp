@@ -80,22 +80,6 @@ namespace
 		return count;
 	}
 
-	bool PrIsNumber(const std::string& value)
-	{
-		if (value.empty())
-		{
-			return true;
-		}
-		for (char c : value)
-		{
-			if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == ' '))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
 	struct PrPio
 	{
 		std::string name;
@@ -176,16 +160,45 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 		VWParametricObj obj(h);
 		const size_t count = obj.GetParamsCount();
 		std::string listed;
+		std::string all;
+		std::vector<std::string> tokens;
+		for (size_t from = 1; from <= texts.size();)
+		{
+			size_t bar = texts.find('|', from);
+			if (bar == std::string::npos)
+			{
+				bar = texts.size();
+			}
+			tokens.push_back(texts.substr(from, bar - from));
+			from = bar + 1;
+		}
 		for (size_t i = 0; i < count; ++i)
 		{
 			TXString param = obj.GetParamName(i);
+			std::string pname = PrStr(param);
 			std::string value = PrStr(obj.GetParamString(param));
-			if (value.size() >= 2 && !PrIsNumber(value) && texts.find(value) != std::string::npos)
+			if (all.size() < 1500)
+			{
+				all += " " + pname + "=\"" + value.substr(0, 24) + "\"";
+			}
+			bool token = false;
+			for (const std::string& t : tokens)
+			{
+				if (!value.empty() && t == value)
+				{
+					token = true;
+				}
+			}
+			bool titled =
+				pname.find("Title") != std::string::npos || pname.find("Num") != std::string::npos;
+			if ((token && pio.name != "Title Block Border") ||
+				(titled && pio.name != "Title Block Border" && pio.name != "Data Tag"))
 			{
 				pio.params.push_back(param);
-				listed += " " + PrStr(param) + "=\"" + value + "\"";
+				listed += " " + pname + "=\"" + value + "\"";
 			}
 		}
+		probe.log("  all:" + all);
 		probe.log("  params=" + std::to_string(count) +
 				  " shown-in-text:" + (listed.empty() ? std::string(" (none)") : listed));
 		pios.push_back(pio);
