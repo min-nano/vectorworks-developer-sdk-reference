@@ -11,7 +11,6 @@
 - VW 2026（Vectorworks Architect 2026）/ macOS / Apple Silicon。2026-12-05。
 - 実機確認プラグイン（VwSdkProbes）のプローブ `script-errors`（PR #351）を、MCP ブリッジの
   `vw_run_probe` で新規の空図面に走らせた（ブリッジの受け付けは OS タイマーの刻みの中）。
-  プローブは Windows で走らせるまで残す（PR #351）。
 - 走らせた回:
 
 | 回 | 本体のビルド ID | プローブの版 | 節 |
@@ -188,6 +187,48 @@ ClockTick → RunProbeTool → RunProbesQuietly → RunOne → vw_payload_run �
 ```
 
 - `kill -9` で終了させた。クラッシュレポートは作られなかった。
+
+## Windows（VW 2026）
+
+- VW 2026（31.6.0.872399）/ Windows 11 ARM64 の仮想マシン（VW は x64 のエミュレーション）。2026-12-06。
+  `vw_run_probe` で新規の空図面に 2 回走らせた（ブリッジのスプールへ要求ファイルを直に置いた）。
+
+| 回 | 時刻（JST） | 本体のビルド ID | プローブの版 |
+| --- | --- | --- | --- |
+| W1 | 00:58 | `4ac38e4611ee` | 54a300a |
+| W2 | 02:15 | `3b47cd122f1a` | 2d58a4c（`ErrorOut.txt` を読む） |
+
+- **Windows では `Error Output` は作られず、同じユーザーフォルダの `ErrorOut.txt` に書かれた**
+  （`C:\Users\<ユーザー>\AppData\Roaming\Nemetschek\Vectorworks\2026\ErrorOut.txt`）。W1 はプローブが
+  `Error Output` を見ていたので `有無=無`、W2 は `ErrorOut.txt` を見て、下の表のとおり読めた。改行は CRLF。
+- 節（P・C・W・A・U・V・D・X01・X02）の結果は W1 と W2 で同じ（戻り値・ダイアログの有無・出力）。W2 の値を載せる。
+  X03（包みの無い `sys.exit(3)`）はプローブから外したままで、走らせていない。
+
+| 節 | Windows の結果 | mac との違い |
+| --- | --- | --- |
+| P01〜P12 | 戻り値はすべて 0。出力と traceback は `Begin` のロガーへ、`RunEx` のロガーには 0 回。`print` 1 回が 2 回の呼び出し。P09（2 MB）は 4 万回・Python 側 63 ms。P11 は `global=None`・`json in sys.modules=False`・`sys attr='kept'`。P12 の `vs.AlrtDialog` は窓が 886 ms で出て、見張りが押すと戻った（刻み 11） | 所要が長い（P 66〜262 ms） |
+| P06・P07・W04・X01 の `ErrorOut.txt` | 「Error: The object described has zero size. It cannot be created.」・「Error: Invalid number of parameters to the callback function. : index = 1 name=p1」（2 件）・「Error: Handle variable is NIL.」（2 件） | 同じ文 |
+| C01〜C05 | C02（Python の構文エラー）は `ok=no`・行 `-2`・本文は空、`ErrorOut.txt` を空に書き換え。C03 はダイアログ・`ok=no`。**C04（`showDialogs=false` の成功）も「コンパイルに成功しました。」のダイアログ**（215 ms で出た） | 同じ |
+| W01〜W07 | 包みの結果の行はすべて有・ダイアログ無し。W02 は行 2・桁 7、W03 は行 2（関数の中）、W05 は `exit` / `"3"`、W06 は日本語のまま、W07（1 MB）は ok | 所要 74〜189 ms・1 MB で 366 ms |
+| A01〜A06 | A01・A02・A04 は `SyntaxError: EOL while scanning string literal` ＋ `NameError`。A03 は `NameError`（グローバルには無い）。A05 は `vs.sx_line` で一致・`global=False`。A06 は `def=3` | **構文エラーの行番号が 2002**（mac は 2000） |
+| U01〜U03 | 3 つとも、`EndUndoEvent` の後の取り消し 1 回でレイヤ 2 枚（U02 は 1 枚）が消え、2 回目は変わらない | 同じ |
+| V01〜V06 | 下の表 | 同じ |
+| D01 | アクティブにした図面にだけレイヤができ、裏の図面からの `vs.GetObject` は `0` | 同じ |
+
+| 節 | 窓 | `ExecuteScript` | 所要 | `ErrorOut.txt` |
+| --- | --- | --- | --- | --- |
+| V01 成功 | 0 | 0 | 9 ms | 書き換わらない |
+| V02 構文エラー | 1（327 ms で出た） | 1 | 1428 ms | `Line #3:    ThisIsNotAValidCall(;` ＋ 位置の印 ＋ `{ Error: Identifier not declared. }` ＋ `{ Error: Expected a RUN statement at the end of the script }` |
+| V03 整数の 0 除算 | 0 | 0 | 23 ms | `Error on line=5: P I - Division by zero.` |
+| V04 配列の範囲外 | 1 | **0** | 1375 ms | `Error on line=5: P K - Index outside array limits.` |
+| V06 無い手続き | 1 | 1 | 1373 ms | `Line #3:    NoSuchProcedureSx(1);` ＋ `{ Error: Identifier not declared. }` ほか |
+| V05 `CompileScript(false)` の構文エラー | 0 | — | 3 ms | V02 と同じ |
+| X02 NIL のハンドルを `HMove` へ | 0 | 0 | 6 ms | `Error on line=5: P H - Handle variable is NIL.` |
+
+- ダイアログの題は「Vectorworks」、本文は「スクリプトエラーが起こりました。詳細については「エラー情報」を参照してください。」、
+  ボタンは「OK」と「エラー情報の表示...」。**モーダルの間も `SetTimer` の見張りは刻み（約 1.1 秒で 11〜12 回）**、「OK」を押すと
+  戻った。
+- W1・W2 とも VW は落ちなかった。
 
 ## SDK の宣言（`ci-debug`）
 

@@ -3,8 +3,8 @@
 呼ぶ側が渡した任意のソースを、プラグインの OS タイマーの刻みから走らせ、成否・出力・
 エラーの種類・行番号・本文を、**人を止めるダイアログを出さずに**受け取れるかの話
 （[issue #350](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/350)）。
-VW 2026 の macOS（Apple Silicon）で確認。手順・ログは[計測記録](../Metrics/Script%20Execution.md)。
-**Windows は未確認**（下記「未確認のまま残っているもの」）。
+VW 2026 の macOS（Apple Silicon）と Windows（ARM64 の VM）で確認。手順・ログは[計測記録](../Metrics/Script%20Execution.md)。
+**Windows の違いは `Error Output` のファイル名（`ErrorOut.txt`）だけ**（下記「[Windows](#windows)」）。
 
 どれも実機確認プラグインのブリッジの受け付け（OS タイマーの刻み。
 [Timers and Notifications](Timers%20and%20Notifications.md)）から呼んだ結果である。
@@ -19,7 +19,7 @@ VW 2026 の macOS（Apple Silicon）で確認。手順・ログは[計測記録]
 | Python の失敗はダイアログになるか | **ならない。** 捕まえない例外も構文エラーも、traceback（行番号つき）が**ロガーの stderr** に来るだけで、戻り値は 0 のまま |
 | Python の失敗を行番号つきで受け取れるか | **受け取れる。下記「包み」で走らせる**のがよい。構文エラーは行・桁、実行時エラーは利用者のソースの行、`sys.exit()` は終了コードを 1 行の JSON で返せた |
 | VectorScript の失敗はダイアログになるか | **なるものとならないものがある。** 構文エラー・無い手続き・配列の範囲外はモーダルの「スクリプトエラー」ダイアログ、整数の 0 除算・NIL のハンドルはダイアログ無しで黙って続く |
-| VectorScript の失敗の行と理由を受け取れるか | **受け取れる——ユーザーフォルダの `Error Output` に毎回書かれる**（ダイアログが出る場合も出ない場合も）。戻り値・`CompileScript` の出力引数には来ない |
+| VectorScript の失敗の行と理由を受け取れるか | **受け取れる——ユーザーフォルダの `Error Output`（Windows は `ErrorOut.txt`）に毎回書かれる**（ダイアログが出る場合も出ない場合も）。戻り値・`CompileScript` の出力引数には来ない |
 | ダイアログを抑える口があるか | **無い。** `ExecuteScript` に引数は無く、program variable・`kKludge*` にも見当たらない【ヘッダ根拠】。出たダイアログは、同じプロセスの刻み（共通モードのタイマー）から押せる |
 | `vs.*` が触る図面 | **SDK のアクティブな図面**（`SwitchToOpenFile` で切り替えたもの）。裏の図面へは届かない——対象の図面へ切り替えてから走らせる（下記「[対象の図面](#対象の図面)」） |
 | 包みの無い `sys.exit()` | **【危険】Vectorworks が固まる**（CPU 100% のまま戻らず、強制終了が要った）。包みで `SystemExit` を捕まえること |
@@ -115,7 +115,8 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
 | NIL のハンドルを `HMove` へ | 無し | 0 | `Error on line=5: P H - Handle variable is NIL.` |
 
 - **`Error Output` は、エラーのたびに丸ごと書き換えられる**（前の中身は残らない）。場所はユーザー
-  フォルダの直下（mac: `~/Library/Application Support/Vectorworks/2026/Error Output`）。プラグインからは
+  フォルダの直下（mac: `~/Library/Application Support/Vectorworks/2026/Error Output`、
+  Windows: `%APPDATA%\Nemetschek\Vectorworks\2026\ErrorOut.txt`）。プラグインからは
   `IApplicationFolders::GetUserFolder` → `IFolderIdentifier::GetFullPath` に `Error Output` を足して
   得られた。**成功したときは書き換わらない**ので、前の失敗の中身が残っている——**走らせる前の更新時刻と
   中身を控え、変わったときだけ読む**。
@@ -163,7 +164,24 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
   `mainWindow` / `keyWindow` が取れなかった）。ただ、書き込み先を決めるのは上のとおり SDK の
   アクティブな図面であって、窓の並びを整える必要は無い【推定】。
 
+## Windows
+
+VW 2026 / Windows（ARM64 の VM。x64 のエミュレーション）で同じプローブを 2 回走らせた
+（[実測](../Metrics/Script%20Execution.md#windowsvw-2026)）。
+
+- **VectorScript の失敗の行と理由は、ユーザーフォルダの `ErrorOut.txt` に書かれる**
+  （`%APPDATA%\Nemetschek\Vectorworks\2026\ErrorOut.txt`。`Error Output` という名前のファイルは作られない）。
+  中身の書式は mac と同じで、改行は CRLF。読み方（走らせる前の時刻と中身を控え、変わったときだけ読む）も同じ。
+  `GetUserFolder` に足す名前を OS で分ける。
+- それ以外は mac と同じだった: Python の失敗はダイアログにならず `Begin` のロガーの stderr へ・包みで
+  行と桁・`vs.*` の失敗は例外にならない・`AddVariable` は改行を渡せない・VectorScript のダイアログが出る場面と
+  戻り値・`CompileScript` の成功のダイアログ（`showDialogs=false` でも）・undo の 1 段・対象はアクティブな図面。
+- **モーダルのダイアログの間も `SetTimer` の刻みが入り直し、同じプロセスから「OK」を押せた**（mac の
+  `CFRunLoopTimer` と同じ。約 1.1 秒で 11〜12 回）。
+- 違いは細部だけ: `AddVariable` の構文エラーが報告される行が 2002 行目（mac は 2000）、Python の所要が長い
+  （包みで 74〜189 ms・1 MB で 366 ms。VM のエミュレーションの値）。
+
 ## 未確認のまま残っているもの
 
-- **Windows で同じに振る舞うか**（ダイアログの出方・`Error Output` の場所と中身・包みの無い
-  `sys.exit()`・スクリプトが出すダイアログの間に刻みが再入するか）。
+- **Windows で包みの無い `sys.exit()` が固まるか**（mac で固まったので、Windows でも走らせていない。
+  包みで `SystemExit` を捕まえる作りなら、どちらの OS でも踏まない）。
