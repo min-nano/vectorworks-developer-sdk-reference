@@ -332,3 +332,199 @@ issue #348 の背景にある、CLI プラグインの実機確認（mac・VW 20
 7. 図面を保存せずに閉じ、PDF はゴミ箱へ移した。
 
 - 書き出しのダイアログには、書き出すシートを選ぶ欄は無い（取り出すのは現在のレイヤ）。
+
+## 書き出しが図面の中身を更新するか
+
+[issue #352](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/352) の調査。
+
+### 環境と手順
+
+- VW 2026 / macOS / Apple Silicon。2026-12-05。プローブ `export-pdf-vp-update`（PR #353）を
+  MCP ブリッジの `vw_run_probe` で新規の空図面に走らせた（本体のビルド ID `9fdbf048ff30`・
+  `17e3f9a2acc9`・`7fe8d6d7f127`・`049146c975d6`。重なる場合の結果はどの回も同じ）。
+  プローブは役目を終えたので消してある。
+- **ブリッジは走らせた後に図面を一時ファイルへ保存する。** 「保存が必要な状態になるか」を
+  見る回（下記の 5・7 回目）だけは、保存させないためにメニュー「SDK 実機プローブ…」から
+  走らせた（この計算機の作業画面に無かったので、ツール ▸ 作業画面 ▸ 現在の作業画面を編集で
+  ツールメニューへ足した）。
+- 1 回目（作る）: デザインレイヤ `VwSdkProbes VU design` に 1000 mm 角の押し出しを原点に置き、
+  シートレイヤ `VwSdkProbes VU sheet` に `CreateViewport` → 縮尺 1/100・隠線消去
+  （`renderFinalHiddenLine`）→ `SetDirty(true)` → `UpdateViewport`。同じシートに
+  ワークシート `VwSdkProbes VU ws`（1 行 1 列。式 `=COUNT((L='VwSdkProbes VU design'))`。
+  `SetWorksheetAutoRecalcState(false)` → `RecalculateWorksheet`）の図を置いた
+  （`CreateWorksheetImage`）。値は 1。
+- 2 回目（測る）: 場合ごとに、
+  1. **目印**: `SetUndoMethod(kUndoSwapObjects)` → `NameUndoEvent` → 押し出しを場合の番号の数
+     （A=1 … E=5）だけ x = 3000 mm × 番号に縦に並べて作り、1 個目に名前を付け、
+     `AddAfterSwapObject` → `EndUndoEvent`。ビューポートとワークシートは古くなる。
+  2. `SetOptions` で更新の 3 つ（`fUpdateViewports` / `fResetPluginObjects` /
+     `fRecalculateWorksheets`）を下表のとおりにし、`OpenPDFDocument` →
+     `ExportPDFPages("VwSdkProbes VU sheet")` → `ClosePDFDocument`（場合によって囲む）。
+  3. `DoMenuName("Undo", 0)` を目印が消えるまで繰り返す（段の数 = 消えた回 − 1）。
+  - 各時点で、ビューポートのキャッシュ群（`GetViewportGroup(vp, kViewportGroupCache)`）の
+    図形の数と外接、`VWViewportObj::IsDirty()`、ワークシートのセル (1,1) の値
+    （`GetWorksheetCellValue`）を読んだ。**外接の右端でどの目印まで描かれたか、ワークシートの
+    値でいつの図面で再計算されたかが分かる**（再計算されていれば値は 1 + 番号）。
+- 3 回目（読む）: VW へ戻った後に同じ値を読む。
+- 書き出しの設定は `fOpenInViewer=false`・`eWholeAreaAsOnePage`。現在のレイヤはデザインレイヤ。
+
+### 結果（2 回目）
+
+| 場合 | 更新の 3 つ | 囲む手順 | 書き出す前（外接の右端・dirty・ws） | `ExportPDFPages` の後 | 段 | 目印を取り消した後 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 真 | なし | R1000・yes・1 | **R4000・no・2** | 1 | R4000・yes・2 |
+| B | 真 | `kUndoSwapObjects` で開き `EndAndRemoveUndoEvent` | R4000・yes・2 | **R7000・no・3** | 0 | R7000・yes・3 |
+| C | 真 | `kUndoOnlyViewChange` で開き `EndUndoEvent` | R7000・yes・3 | **R10000・no・4** | 1 | R10000・yes・4 |
+| D | 偽 | なし | R10000・yes・4 | R10000・yes・4 | 0 | R10000・yes・4 |
+| E | 偽 | B と同じ | R10000・yes・4 | R10000・yes・4 | 0 | R10000・yes・4 |
+
+- 外接の右端は、目印 k 個目の場合で 1000 + 3000 × k（A=4000・B=7000・C=10000）。D なら 13000、
+  E なら 16000 になるはずのところ、10000 のまま。B 以降は目印を縦に並べた分だけ上端も伸びた
+  （B: T2500・C: T4000）。
+- ワークシートの値は、目印込みで数え直せば A=2・B=3・C=4・D=5・E=6。
+- 「書き出す前」は前の場合の「取り消した後」と同じ（目印を取り消しても外接・ws は戻らない）。
+- `OpenPDFDocument` の後はどの場合も書き出す前と同じで、変わるのは `ExportPDFPages` の後。
+- A の段は「画面移動」の 1 段（取り消すと現在のレイヤがシートになる。#348 と同じ）。
+  C の 1 段は `kUndoOnlyViewChange` のイベント（取り消しても現在のレイヤはデザインレイヤ）。
+- どの場合も各呼び出しの戻り値は 0。
+- 3 回目: R10000・dirty=yes・ws=4（2 回目の終わりと同じ）。
+
+PDF（`sips` で PNG にして見た。ワークシートの図は用紙の外に置いてしまい写っていない）:
+
+| 場合 | 写っている押し出し |
+| --- | --- |
+| A | 原点の 1 つと x=3000 の目印 |
+| B | 原点と x=6000 の目印（2 個） |
+| C | 原点と x=9000 の目印（3 個） |
+| D | **原点と x=9000 の目印（3 個）**——C の目印。図面にはもう無い。D の目印（x=12000）は無い |
+| E | D と同じ（画像として一致） |
+
+### GUI の「PDF の取り出し」（コンピュータの操作で見た）
+
+2 回目の後の同じ図面（ビューポートのキャッシュは C の目印を含み、dirty=yes、ws=4。
+図面の実際は原点の押し出し 1 つ）で:
+
+1. ナビゲーションパレットのシートレイヤの欄で `VwSdkProbes VU sheet` をダブルクリックして
+   現在のレイヤにする。シートには C の目印 3 個が写ったビューポート、セルに 4 と出た
+   ワークシートの図。**ビューポートの枠は赤い斜線**で描かれていた。
+2. 「ファイル → 取り出す → PDF取り出し…」。更新の 3 つはオン（既定）のまま、
+   「デフォルトのビューアで PDF を開く」だけ外して「取り出す」→ 保存。
+3. ステータスバーに「VwSdkProbes VU vp の更新 0:00」。赤い斜線は消えた。PDF には原点の押し出し
+   1 つだけが写っていた。
+4. ブリッジから読む（3 回目と同じ処理）: **R1000・dirty=no・ws=1**。
+5. 「編集 → 取り消し」を 1 回: ステータスバーに「取り消し: PDF の取り出し」。読むと
+   **R1000・dirty=no・ws=1 のまま**。
+
+- 画面のビューポートは、取り出した後も古い絵（C の目印）のまま見えていた（Vectorworks が
+  前面でなく、描き直されていなかった）。
+
+### 保存が必要な状態になるか（4〜7 回目）
+
+ウインドウの閉じるボタンの中の点（macOS の「編集済み」の印）で見た。印は、保存した直後は無く、
+GUI で「取り消し」を 1 回実行すると出た（見え方の確認）。
+
+| 回 | 走らせ方 | すること | 後の状態（外接の右端・dirty・ws） | 印 |
+| --- | --- | --- | --- | --- |
+| 4 | ブリッジ（後で保存） | 目印を 1 つ（x=18000）足してビューポートを古くする | R10000・yes・4 | （保存されて無し） |
+| 5 | メニュー | 更新の 3 つを真にし、`kUndoSwapObjects` で開いて書き出し、`EndAndRemoveUndoEvent` | **R19000・no・2** | **出た** |
+| 6 | ブリッジ（後で保存） | 読むだけ | R19000・no・2 | （保存されて無し） |
+| 7 | メニュー | 5 と同じ（ビューポートは古くない） | R19000・no・2（変わらず） | **出た** |
+
+- 5 の `ExportPDFPages` の前は R10000・yes・4。`EndAndRemoveUndoEvent=yes`。
+- 7 の `ExportPDFPages` の前後とも R19000・no・2（ビューポートとワークシートに直すものは無い）。
+
+### プラグインオブジェクト（`fResetPluginObjects`）
+
+プローブ `export-pdf-pio-reset`（PR #353。役目を終えたので消してある）。
+
+**1 回目（本体 `c5ec2f874f1e`）**: 新規の空図面のシートレイヤに、既定のプラグインオブジェクト
+24 種を `CreateCustomObject(<ユニバーサル名>, 点)` で順に作り、
+`GetObjectProperty(h, 23 /* kObjXPropResetBeforeExport */, value)` を読む予定だった。
+
+- 種類ごとに初めて作るとき、「オブジェクトの設定」のダイアログが出て戻らない
+  （ブリッジの `vw_run_probe` は 30 分で打ち切られた。コンピュータの操作で OK を押すと進んだ）。
+- 6 つ目の `Callout` で、そのダイアログの後に **Vectorworks ごと落ちた**（SIGSEGV。落ちた所は
+  `NotesManager::Data::CCalloutObjData::HandleLegacyData` ← `LoadObjectData` ←
+  `CCalloutObject_ShapePane::TransferToView`。クラッシュレポート
+  `Vectorworks-2026-12-05-175840.ips`）。ダイアログには Return キーで応えていた。
+- それまでに作れたもの:
+
+| ユニバーサル名 | 作れたか | `kObjXPropResetBeforeExport` | 中の図形の数 |
+| --- | --- | --- | --- |
+| Data Tag | 作れた（型 86） | yes | 5 |
+| Drawing Label | 作れた | yes | 6 |
+| Title Block Border | 作れた | yes | 21 |
+| North Arrow | 作れた | no | 2 |
+| Graphic Scale | nil | — | — |
+| Revision Marker | 作れた | no | 3 |
+
+**2 回目（本体 `e0f5c5b6dda2`）**: 上の yes の 3 つと North Arrow をシートに作り、中身の最初の
+図形（`FirstMemberObj`）のハンドルが変わるかでリセットを見た。まず対照として各々に
+`ResetObject`（ここでも「オブジェクトの設定」が出た）、その後に書き出しを 4 回
+（D: 更新の 3 つを偽／A・A2: 真／B: 真で `kUndoSwapObjects` のイベントを `EndAndRemoveUndoEvent`）。
+
+| | Data Tag | Drawing Label | Title Block Border | North Arrow |
+| --- | --- | --- | --- | --- |
+| `ResetObject` の後 | 変わらない（数 5→8） | 変わる（6→11） | 変わらない（21→40） | 変わる（2→3） |
+| D（偽）の後 | 変わらない（5） | **変わる**（6） | 変わらない（21） | 変わる（2） |
+| A の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+| A2 の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+| B の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+
+- 数は各時点の `FirstMemberObj` から数えた直下の図形の数。D 以降は作った直後の数に戻っていた。
+- 書き出しの戻り値はどれも 0、PDF は 7.6 KB 前後。どの書き出しでもダイアログは出なかった。
+
+**3 回目（本体 `d619ab6bbb35`。2 回目の図面のまま）**: シート `PR-0` に Drawing Label を作り
+（この図面では 2 回目に作ってあるのでダイアログは出なかった）、書き出しの前にシートレイヤの
+名前を変え（`SetObjectName`）、ラベルの中の文字（`GetTextChars`）を読んだ。
+
+- ラベルの文字は作った直後から最後まで `名称未設定 3`・`縮尺: 1:1`・`1` で、シートの名前を
+  変えても、どの書き出し（D・D2・A・B）の後でも変わらなかった。
+
+**4〜7 回目（本体 `a3ac44278bb5` → `89f18c94139b` → `ea8c75b12387` → `4f7f0b098792`。
+2026-12-05。VW 2026・macOS。ブリッジの `vw_run_probe` で毎回新規の空図面）**: 作る前に
+`DefineCustomObject(<名前>, kCustomObjectPrefNever)` を呼び、シート `PR-1` に Drawing Label・
+Title Block Border・Data Tag・North Arrow・Revision Marker を、シート `PR-2` に Drawing Label を
+作った（7 回目の形。4 回目は `PR-2` 無し）。どれもダイアログは出なかった。
+
+- 場合ごとに、Drawing Label の `Title` `Drawing` `Num Config` など文字に出る・題名や番号の
+  パラメータと Revision Marker の `Revision` を `VWParametricObj::SetParamString` で
+  `MK<場合><番号>` に書き換え（リセットはしない）、Title Block Border の `Grid Number Order` を
+  反転し、`PR-1` を書き出した。書き出しの前後で、中の文字（入れ子まで `GetTextChars`）・
+  `FirstMemberObj` のハンドル・直下の図形の数を読んだ。
+- 最後に対照として、同じ書き換えの後に `ResetObject` を呼んだ。
+- 4 回目は文字に出る値の拾い方が狭く（数字を除いた）、どのパラメータも選ばれなかった。
+  5 回目から上の拾い方。6 回目に `PR-2` を、7 回目に E・Q を足した。
+
+作った直後（7 回目）:
+
+| もの | `kObjXPropResetBeforeExport` | 直下の数 | 中の文字 | パラメータの数 |
+| --- | --- | --- | --- | --- |
+| Drawing Label（`PR-1`） | yes | 6 | ` `・`縮尺: 1:1`・`1` | 39 |
+| Title Block Border | yes | 21 | `1 2 3 3 2 1 A B B A` | 91 |
+| Data Tag（何も指していない） | yes | 5 | （無し） | 62 |
+| North Arrow | no | 2 | （無し） | 7 |
+| Revision Marker | no | 3 | `1` | 5 |
+| Drawing Label（`PR-2`） | yes | 6 | ` `・`縮尺: 1:1`・`1` | 39 |
+
+7 回目の書き出しの後（`MK` は書き換えた値が文字に出たか、数は直下の図形の数。前はどの場合も
+上の表の数。Drawing Label（`PR-1`）だけは前の場合で作り直された後の数 5 から）:
+
+| 場合 | 3 つの更新 | 囲み方 | DL（`PR-1`） | 図枠 | データタグ | 北矢印 | 改訂 | DL（`PR-2`） |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D | 偽 | 囲まない | 変わらず・6 | 21 | 5 | 2 | 3・`1` | 6 |
+| E | 偽 | 自分のイベント・捨てる | 変わらず・6 | 21 | 5 | 2 | 3・`1` | 6 |
+| P | `fResetPluginObjects` だけ真 | 囲まない | **`MKP1`**・5 | 21 | 5 | 2 | 3・`1` | 6 |
+| Q | `fResetPluginObjects` だけ真 | 自分のイベント・捨てる | **`MKQ1`**・**9** | **40** | **8** | 2 | 3・`1` | 6 |
+| A | 真 | 囲まない | **`MKA1`**・5 | 21 | 5 | 2 | 3・`1` | 6 |
+| B | 真 | 自分のイベント・捨てる | **`MKB1`**・**9** | **40** | **8** | 2 | 3・`1` | 6 |
+| 対照 `ResetObject` | — | （開いたイベントの中） | `MKR1`・9 | 40 | 8 | 3（ハンドル変わる） | `MKR5`・5 | `MKR6`・10 |
+
+- Q・B の数は書き出しの直後（イベントを閉じる前）。`EndAndRemoveUndoEvent=yes` の後は
+  DL 5・図枠 21・データタグ 5 に戻り、DL の文字は `MKQ1` / `MKB1` のまま。
+- P・A・Q・B で DL（`PR-1`）の `FirstMemberObj` のハンドルが変わった。D・E では変わらない。
+  図枠・データタグのハンドルはどの場合も（`ResetObject` でも）変わらなかった。
+- 図枠の文字は `Grid Number Order` を反転しても、`ResetObject` の後も同じ並びだった。
+- 書き出しの戻り値はどれも 0、PDF は 6.1〜6.5 KB。
+- 4・5・6 回目も、それぞれにある場合で同じ結果（4 回目は文字の代わりにハンドルと数で、
+  P・A・B で DL のハンドルが変わり、B の直後に DL 11・図枠 40・データタグ 8）。
