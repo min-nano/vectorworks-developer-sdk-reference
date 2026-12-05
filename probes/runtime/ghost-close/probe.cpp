@@ -778,8 +778,8 @@ namespace
 		}
 		char hash[32];
 		std::snprintf(hash, sizeof hash, "%016llx", h);
-		probe.log("  stat 大きさ=" + std::to_string(size) + " 更新=" + when + " hash=" + hash + " " +
-				  path);
+		const std::string sz = std::to_string(size);
+		probe.log("  stat 大きさ=" + sz + " 更新=" + when + " hash=" + hash + " " + path);
 	}
 
 	void GcRun(vwprobe::Report& probe, const std::string& line, const std::string& work)
