@@ -22,7 +22,7 @@ VW 2026 の macOS（Apple Silicon）と Windows（ARM64 の VM）で確認。手
 | VectorScript の失敗の行と理由を受け取れるか | **受け取れる——ユーザーフォルダの `Error Output`（Windows は `ErrorOut.txt`）に毎回書かれる**（ダイアログが出る場合も出ない場合も）。戻り値・`CompileScript` の出力引数には来ない |
 | ダイアログを抑える口があるか | **無い。** `ExecuteScript` に引数は無く、program variable・`kKludge*` にも見当たらない【ヘッダ根拠】。出たダイアログは、同じプロセスの刻み（共通モードのタイマー）から押せる |
 | `vs.*` が触る図面 | **SDK のアクティブな図面**（`SwitchToOpenFile` で切り替えたもの）。裏の図面へは届かない——対象の図面へ切り替えてから走らせる（下記「[対象の図面](#対象の図面)」） |
-| 包みの無い `sys.exit()` | **【危険】Vectorworks が固まる**（CPU 100% のまま戻らず、強制終了が要った）。包みで `SystemExit` を捕まえること |
+| 包みの無い `sys.exit()` | **【危険】Vectorworks が使えなくなる**——mac では固まり（CPU 100% のまま戻らず、強制終了が要った）、Windows では数秒でプロセスごと落ちる。どちらも未保存の変更は失われる。包みで `SystemExit` を捕まえること |
 
 ## Python
 
@@ -102,6 +102,8 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
   **Vectorworks はプロセスごと終了しようとし**（保存の確認は出ない）、終了処理（静的なオブジェクトの
   後始末。レンダラのライブラリの中）で **CPU 100% のまま 20 分以上戻らなかった**。強制終了するしかなく、
   開いていた図面の未保存の変更は失われる。**包みで必ず `SystemExit` を捕まえる。**
+- **Windows では固まらず、プロセスが落ちる**（VW 2026。2 回とも。下記「[Windows](#windows)」）。どちらの OS でも
+  呼んだ側には何も返らない。
 
 ## VectorScript
 
@@ -180,8 +182,13 @@ VW 2026 / Windows（ARM64 の VM。x64 のエミュレーション）で同じ�
   `CFRunLoopTimer` と同じ。約 1.1 秒で 11〜12 回）。
 - 違いは細部だけ: `AddVariable` の構文エラーが報告される行が 2002 行目（mac は 2000）、Python の所要が長い
   （包みで 74〜189 ms・1 MB で 366 ms。VM のエミュレーションの値）。
+- **包みの無い `sys.exit()` は、固まらずに Vectorworks のプロセスごと落とす**（DirectX を有効にした後の同じ VM で
+  2 回。[実測](../Metrics/Script%20Execution.md#包みの無い-sysexit3windows)）。走らせてから数秒でプロセスが消え、
+  保存の確認は出ない。クラッシュ報告（Sentry）のダンプが残り、例外は `0x40000015`（`abort()` が上げるもの）、
+  落ちたのは主スレッドで、スタックには C ランタイム（`ucrtbase.dll`）の上にクラッシュ報告の処理が積まれていた。
+  mac と同じく `Py_Exit` → `exit()` の後始末の中で止まり、終わり方だけが違う、と読める【推定】（Windows のダンプには
+  Python の枠が拾えていない）。**包みで `SystemExit` を捕まえるのは Windows でも同じく必須。**
 
 ## 未確認のまま残っているもの
 
-- **Windows で包みの無い `sys.exit()` が固まるか**（mac で固まったので、Windows でも走らせていない。
-  包みで `SystemExit` を捕まえる作りなら、どちらの OS でも踏まない）。
+- 無い（#350 の範囲で Windows に残っていた包みの無い `sys.exit()` は上で確かめた）。
