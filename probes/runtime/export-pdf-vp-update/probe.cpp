@@ -178,25 +178,35 @@ namespace
 		}
 	}
 
-	// VuPlaceMarker はデザインレイヤに目印の箱を 1 つ足す undo イベントを積む（取り消すと消える）。
-	bool VuPlaceMarker(vwprobe::Report& probe, MCObjectHandle vp, double x)
+	// VuPlaceMarker はデザインレイヤに目印の箱を count 個（縦に並べる）足す undo イベントを積む
+	// （取り消すと消える）。名前を付けるのは 1 個目だけ。個数を場合ごとに変えるのは、ワークシートの
+	// 値（デザインレイヤの図形の数）が再計算されたかを場合ごとに見分けるため。
+	bool VuPlaceMarker(vwprobe::Report& probe, MCObjectHandle vp, double x, int count)
 	{
 		VuCloseOpenEvent(probe, "  marker: closing an open event before the marker");
 		gSDK->SetUndoMethod(kUndoSwapObjects);
 		gSDK->NameUndoEvent("VwSdkProbes marker");
-		MCObjectHandle box = VuMakeBox(x, 0.0);
-		if (box == nullptr)
+		GSError named = -1;
+		Boolean added = true;
+		for (int i = 0; i < count; ++i)
 		{
-			gSDK->EndUndoEvent();
-			probe.fail("marker: VWExtrudeObj returned nil");
-			return false;
+			MCObjectHandle box = VuMakeBox(x, kVuBoxSize * 1.5 * i);
+			if (box == nullptr)
+			{
+				gSDK->EndUndoEvent();
+				probe.fail("marker: VWExtrudeObj returned nil");
+				return false;
+			}
+			if (i == 0)
+			{
+				named = gSDK->SetObjectName(box, kVuMarkerName);
+			}
+			added = gSDK->AddAfterSwapObject(box) && added;
 		}
-		GSError named = gSDK->SetObjectName(box, kVuMarkerName);
-		Boolean added = gSDK->AddAfterSwapObject(box);
 		Boolean ended = gSDK->EndUndoEvent();
-		probe.log("  marker at x=" + VuNumber(x) + ": SetObjectName=" + std::to_string(named) +
-				  " AddAfterSwapObject=" + VuYesNo(added) + " EndUndoEvent=" + VuYesNo(ended) +
-				  " " + VuState(vp));
+		probe.log("  marker x" + std::to_string(count) + " at x=" + VuNumber(x) +
+				  ": SetObjectName=" + std::to_string(named) + " AddAfterSwapObject=" +
+				  VuYesNo(added) + " EndUndoEvent=" + VuYesNo(ended) + " " + VuState(vp));
 		return true;
 	}
 
@@ -396,7 +406,7 @@ VW_PROBE("export-pdf-vp-update", "PDF 書き出しと古いビューポート", 
 		++index;
 		probe.log(std::string("case ") + c.label);
 		gSDK->SetCurrentLayer(design);
-		if (!VuPlaceMarker(probe, vp, kVuMarkerStep * index))
+		if (!VuPlaceMarker(probe, vp, kVuMarkerStep * index, index))
 		{
 			break;
 		}
