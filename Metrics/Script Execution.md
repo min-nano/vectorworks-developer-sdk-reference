@@ -230,6 +230,36 @@ ClockTick → RunProbeTool → RunProbesQuietly → RunOne → vw_payload_run �
   戻った。
 - W1・W2 とも VW は落ちなかった。
 
+### 包みの無い `sys.exit(3)`（Windows）
+
+- VW 2026（31.6.0.872399）/ 同じ VM。DirectX（VirtIO GPU 3D）を有効にした後。2026-12-06。PR #360 の `script-errors`
+  （ad105ad。X03 を X02 の後ろに戻した版）を `vw_run_probe` で新規の空図面に 2 回走らせた。
+
+| 回 | 時刻（JST） | 本体のビルド ID | 走らせてからブリッジが「Vectorworks が動いていない」と返すまで | ダンプ |
+| --- | --- | --- | --- | --- |
+| W3 | 07:59 | `45a87e6a32fa` | 25 秒 | `Sentry\reports\2d9b14ce-….dmp`（3,168,432 バイト・07:59:18） |
+| W4 | 08:05 | `b6b3e847306b` | 26 秒 | `Sentry\reports\14230483-….dmp`（3,075,520 バイト・08:05:35） |
+
+- P〜X02 の節は W2 と同じ結果（戻り値・ダイアログの有無・`ErrorOut.txt`）。プローブのログは X03 の
+  `ソース 39 バイト: "import sys\nprint('before')\nsys.exit(3)\n"` の行で終わっている（`before` も結果の行も無い）。
+- 走らせた後、`Vectorworks2026` のプロセスは無かった。Windows のイベントログ（Application）には何も記録されていない。
+- `VW User Log.txt` の最後の行は `SentryNativeOnWindows`・`Sentry is about to send an event to the server.`。
+  Sentry の `.run` の中の session は `"status":"crashed"`。
+- ダンプ（`%APPDATA%\Nemetschek\Vectorworks\2026\Sentry\reports\`）の例外の流れ（W3・W4 とも同じ）:
+  例外コード `0x40000015`、引数 0 個、アドレス `sentry.dll+0x327F6`。
+- W4 の例外のスレッド（tid 9912。スタックは 5,728 バイト）のスタックの値のうち、読み込まれたモジュールの範囲に入るものを
+  上から拾った（記号は無い。戻りアドレスとは限らない）:
+
+```text
+ntdll+0x173030, sentry+0x23520, KERNELBASE+0x1F6A34, sentry+0x1A35D, KERNEL32+0xF2E24,
+sentry+0x327D0, sentry+0x3541E, Vectorworks2026.exe+0x1473C7C / +0x47F057 / +0x463BB78,
+ucrtbase+0x211B30, sentry+0x3287A, sentry+0x327F6, … ucrtbase+0x16094C, +0x19A17C, +0x160C5C,
+ucrtbase+0x1609A0, +0x161B6C, +0x161B60, Vectorworks2026.exe+0x3C8240, ucrtbase+0x19992C,
+BCGCBPRO3610u143+0x6E794, VCRUNTIME140+0x4C3A, … mfc140u（+0x9CA150 ほか）, USER32（+0xB4BC4 ほか）
+```
+
+- 次の起動は、ふつうのホーム画面から始まった（復旧の確認などは出なかった）。
+
 ## SDK の宣言（`ci-debug`）
 
 - `IPythonScriptEngine.h` / `IVectorScriptEngine.h` の全文（`sdk-ls`）: どの宣言にも説明文は無い。
