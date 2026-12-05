@@ -266,7 +266,13 @@ namespace
 			dir->GetFullPath(full) != kVCOMError_NoError)
 			return path;
 		const std::string utf8 = static_cast<const char*>(full);
-		path = std::filesystem::path(std::u8string(utf8.begin(), utf8.end())) / u8"Error Output";
+		// Windows（VW 2026）は「ErrorOut.txt」へ、最後の 1 件だけを書き直す（実測）。
+#if GS_WIN
+		const char8_t* leaf = u8"ErrorOut.txt";
+#else
+		const char8_t* leaf = u8"Error Output";
+#endif
+		path = std::filesystem::path(std::u8string(utf8.begin(), utf8.end())) / leaf;
 		return path;
 	}
 
