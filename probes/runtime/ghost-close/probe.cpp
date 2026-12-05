@@ -25,6 +25,7 @@
 #include "Interfaces/VectorWorks/IApplication.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -765,8 +766,20 @@ namespace
 			probe.log("  stat 無い " + path);
 			return;
 		}
-		const std::string when = std::to_string(t.time_since_epoch().count());
-		probe.log("  stat 大きさ=" + std::to_string(size) + " 更新=" + when + " " + path);
+		const std::string when =
+			std::to_string(static_cast<long long>(t.time_since_epoch().count()));
+		// 中身が変わったかを見るため FNV-1a の 64 ビットも出す。
+		std::ifstream in(SdPath(path), std::ios::binary);
+		unsigned long long h = 14695981039346656037ULL;
+		for (char c; in.get(c);)
+		{
+			h ^= static_cast<unsigned char>(c);
+			h *= 1099511628211ULL;
+		}
+		char hash[32];
+		std::snprintf(hash, sizeof hash, "%016llx", h);
+		probe.log("  stat 大きさ=" + std::to_string(size) + " 更新=" + when + " hash=" + hash + " " +
+				  path);
 	}
 
 	void GcRun(vwprobe::Report& probe, const std::string& line, const std::string& work)
