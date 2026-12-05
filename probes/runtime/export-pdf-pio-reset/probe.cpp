@@ -131,16 +131,29 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 	}
 	gSDK->SetCurrentLayer(sheet);
 
+	// 書き出さないシートにも Drawing Label を置き、書き出したシートの外まで作り直すかを見る。
+	MCObjectHandle other = gSDK->CreateLayer(TXString("PR-2"), kLayerSheet);
+	gSDK->SetCurrentLayer(sheet);
+	probe.log("other sheet PR-2: " + PrYesNo(other != nullptr));
 	const std::vector<std::string> names = {"Drawing Label", "Title Block Border", "Data Tag",
 											"North Arrow", "Revision Marker"};
 	std::vector<PrPio> pios;
 	double x = 0.0;
-	for (const std::string& name : names)
+	std::vector<std::string> todo = names;
+	if (other != nullptr)
 	{
+		todo.push_back("Drawing Label@PR-2");
+	}
+	for (const std::string& label : todo)
+	{
+		const bool onOther = label.find("@PR-2") != std::string::npos;
+		const std::string name = onOther ? std::string("Drawing Label") : label;
+		gSDK->SetCurrentLayer(onOther ? other : sheet);
 		MCObjectHandle def =
 			gSDK->DefineCustomObject(TXString(name.c_str()), kCustomObjectPrefNever);
 		MCObjectHandle h = gSDK->CreateCustomObject(TXString(name.c_str()), WorldPt(x, 0.0));
 		x += 2000.0;
+		gSDK->SetCurrentLayer(sheet);
 		if (h == nullptr)
 		{
 			probe.log("create " + name + ": nil (DefineCustomObject=" + PrYesNo(def != nullptr) +
@@ -150,7 +163,7 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 		Boolean flagValue = false;
 		bool readFlag = gSDK->GetObjectProperty(h, kPrResetBeforeExport, flagValue);
 		PrPio pio;
-		pio.name = name;
+		pio.name = label;
 		pio.handle = h;
 		pio.first = gSDK->FirstMemberObj(h);
 		std::string texts = PrTexts(h);
@@ -257,6 +270,14 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 			++index;
 			marker = std::string("MK") + c.key + std::to_string(index);
 			VWParametricObj obj(pio.handle);
+			if (pio.name == "Title Block Border")
+			{
+				// 格子の番号の並びを場合ごとに反転する（文字の並び 1|2|3 ↔ 3|2|1 で見る）。
+				const char* order = (index + static_cast<int>(c.key[0])) % 2 == 0 ? "Right to Left"
+																				  : "Left to Right";
+				obj.SetParamString("Grid Number Order", order);
+				probe.log("  set " + pio.name + " Grid Number Order=" + order);
+			}
 			for (const TXString& param : pio.params)
 			{
 				obj.SetParamString(param, TXString(marker.c_str()));
@@ -308,6 +329,13 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 		for (const TXString& param : pio.params)
 		{
 			obj.SetParamString(param, TXString(marker.c_str()));
+		}
+		if (pio.name == "Title Block Border")
+		{
+			const char* order =
+				PrTexts(pio.handle).rfind("|1", 0) == 0 ? "Right to Left" : "Left to Right";
+			obj.SetParamString("Grid Number Order", order);
+			probe.log("  set " + pio.name + " Grid Number Order=" + order);
 		}
 		probe.log("  before: " + PrState(pio, marker));
 		gSDK->ResetObject(pio.handle);
