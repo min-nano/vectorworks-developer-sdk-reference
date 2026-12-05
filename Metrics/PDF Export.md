@@ -730,3 +730,107 @@ Title Block Border・Data Tag・North Arrow・Revision Marker を、シート `P
   `ClosePDFDocument` 105〜167 ms。
 - ISDK の `OpenPDFDocument(path)` は `false`。undo はどの段でも `no`。
 - VW は落ちなかった。
+
+## Windows（VW 2026。取り消しの段・図面の更新・保存が必要になる呼び出し。#334）
+
+### 環境と手順
+
+- VW 2026（31.6.0 build 872399）/ Windows 11 ARM64 の仮想マシン（VW は x64 のエミュレーション）。GPU を有効にした後
+  （上の「Windows（VW 2026。DirectX を有効にした VM。#345）」と同じ VM）。2026-12-06 07:48〜08:42 JST。
+- プローブ `export-pdf-undo`・`export-pdf-vp-update`・`export-pdf-pio-reset` は mac の回（#349・#353）のものを PR #361 に戻し、
+  `export-pdf-dirty` を足した。本体のビルド ID は `45a87e6a32fa`（前の 3 つの 1 回目）と `b6b3e847306b`（`export-pdf-vp-update` の
+  繰り返し・GUI の比較・`export-pdf-dirty`）。プローブは役目を終えたので消してある。
+- ブリッジのスプールへ要求ファイルを直に置いて `vw_run_probe` で走らせた。**保存させたくない回**（`export-pdf-vp-update` の
+  5・7 回目と `export-pdf-dirty` の 2 回目以降）は、メニュー「SDK 実機プローブ…」から走らせた（作業画面のツールメニューへ足した）。
+- **保存が必要な状態の見方（Windows）**: この Windows の VW 2026 では、タイトルバーにもタブにも編集済みの印が出ない（目視）。
+  代わりに、走らせた後に Ctrl+S を押し、図面のファイルの更新時刻が変わったかで見た。変わらないときは
+  ステータスに「保存する変更はありません」と出た。Ctrl+S で保存されるので、次の段は保存した直後の状態から始まる。
+
+### 取り消しの履歴に積む段（`export-pdf-undo`）
+
+上の「取り消しの履歴に積む段」と同じ手順・同じ場合（新規の空図面。1 回）。
+
+| 場合 | 段 | 取り消しのたびの現在のレイヤ |
+| --- | --- | --- |
+| A | 2 | S1 → S3 → レイヤ-1 |
+| B | 2 | S2 → S2 → レイヤ-1 |
+| C | 0 | レイヤ-1 |
+| D | 0 | レイヤ-1 |
+| H | 1 | S1 → レイヤ-1 |
+| I | 2 | S1 → S3 → レイヤ-1 |
+| E | 3 | レイヤ-1 → S1 → レイヤ-1 → レイヤ-1 |
+| F | 0 | レイヤ-1 |
+| G | 1 | レイヤ-1 → レイヤ-1 |
+
+- 各呼び出しの戻り値は 0、PDF はできた（`file=yes`）、書き出しの間と直後の現在のレイヤは書き出す前のまま、レイヤの数は 4 のまま。
+- `IsCurrentlyBuildingAnUndoEvent()`: A〜D・H・I は前後とも `no`。E は `SetProgramVariable(varUndoViewChanges, false)=yes`
+  （読み戻すと `false`）の後に `yes`、`ExportPDFPages` の後に `no`、元に戻した後に再び `yes`。F・G は開いてから閉じるまで `yes`。
+- やり直し: R0 は戻った、R3・R1・R2 は戻らない（`DoMenuName("Redo", 0)` はどれも 0）。
+
+### 書き出しが図面の中身を更新するか（`export-pdf-vp-update`）
+
+上の「書き出しが図面の中身を更新するか」と同じ手順。2 回目（測る）は 3 回走らせ（新規の図面で 1 回目から）、どれも同じ結果。
+
+| 場合 | 書き出す前（外接・dirty・ws） | `ExportPDFPages` の後 | 段 | 目印を取り消した後 |
+| --- | --- | --- | --- | --- |
+| A | T1000 R1000・no・1 | **T1000 R4000・no・2** | 1 | R4000・yes・2 |
+| B | R4000・yes・2 | **T2500 R7000・no・3** | 0 | R7000・yes・3 |
+| C | R7000・yes・3 | **T4000 R10000・no・4** | 1 | R10000・yes・4 |
+| D | R10000・yes・4 | R10000・yes・4 | 0 | R10000・yes・4 |
+| E | R10000・yes・4 | R10000・yes・4 | 0 | R10000・yes・4 |
+
+- A の取り消し 1 回目で現在のレイヤがシート（`VwSdkProbes VU sheet`）になった。C の取り消し 1 回目ではデザインレイヤのまま。
+- PDF の大きさ: A 2,708・B 2,733・C 2,753・D 2,753・E 2,753 バイト（D・E は C と同じ大きさ。画像には描いていない）。
+- 3 回目（読む）: R10000・dirty=yes・ws=4。
+- 4〜7 回目:
+
+| 回 | 走らせ方 | 後の状態（外接の右端・dirty・ws） | 保存が必要か（Ctrl+S） |
+| --- | --- | --- | --- |
+| 4 | ブリッジ（後で保存） | R10000・yes・4（目印を x=18000 に足した） | （保存された） |
+| 5 | メニュー | `ExportPDFPages` の前 R10000・yes・4 → 後 **R19000・no・2**。`EndAndRemoveUndoEvent=yes` | **必要（ファイルが書き換わった）** |
+| 6 | ブリッジ（後で保存） | R19000・no・2 | （保存された） |
+| 7 | メニュー | 前後とも R19000・no・2。`EndAndRemoveUndoEvent=yes` | **必要** |
+
+### GUI の「PDF の取り出し」（コンピュータの操作で見た）
+
+`export-pdf-vp-update` の 2 回目の後の図面（キャッシュは C の目印を含み dirty=yes・ws=4。図面の実際は原点の押し出し 1 つ）で:
+
+1. 現在のレイヤを `VwSdkProbes VU sheet` にした。ビューポートの枠は赤い斜線で描かれていた。
+2. 「ファイル › 取り出す › PDF の取り出し…」。更新の 3 つはオン（既定）のまま、「デフォルトのビューアで PDF を開く」だけ外して
+   `gui-win-vp.pdf` へ取り出した（2,694 バイト）。ステータスにビューポートの更新が出て、赤い斜線は消えた。
+3. ブリッジから読む: **R1000・dirty=no・ws=1**。
+4. 「編集」メニューは「取り消し」「やり直し」「再実行: PDF取り出し...」。「取り消し」を 1 回: ステータスバーに
+   「**取り消し: PDFの取り出し**」。読むと **R1000・dirty=no・ws=1 のまま**。
+
+### プラグインオブジェクト（`export-pdf-pio-reset`）
+
+上の 7 回目の形（`DefineCustomObject(<名前>, kCustomObjectPrefNever)` の後に作る）で 1 回（新規の空図面）。ダイアログは出なかった。
+
+- 作った直後の `kObjXPropResetBeforeExport`・直下の数・中の文字・パラメータの数は、上の「作った直後（7 回目）」の表と同じ。
+- 書き出しの後は、上の 7 回目の表と同じ: D・E は変わらず、P・Q・A・B で Drawing Label（`PR-1`）の文字が `MK<場合>1` になり
+  ハンドルが変わった。Q・B の直後は DL 9・図枠 40・データタグ 8、`EndAndRemoveUndoEvent=yes` の後は 5・21・5
+  （DL の文字は書き換えたまま）。North Arrow・Revision Marker・`PR-2` の Drawing Label はどの場合も変わらなかった。対照の
+  `ResetObject` も同じ。
+- 書き出しの戻り値はどれも 0、PDF は D 25,321・E 25,322・P 25,552・Q 25,577・A 25,458・B 25,458 バイト。
+
+### 保存が必要になる呼び出し（`export-pdf-dirty`）
+
+- 1 回目（ブリッジ・新規の空図面）: シートレイヤ `VwSdkProbes DT sheet` を作って四角を 1 つ置き、現在のレイヤを元の
+  デザインレイヤに戻した（ブリッジが保存）。
+- 2 回目以降（メニューから）: 一時フォルダのファイルで覚えた段を 1 つだけ行い、Ctrl+S で見た。書き出しの設定は
+  `fOpenInViewer=false`、書き出すのは `VwSdkProbes DT sheet`（現在のレイヤはデザインレイヤ）。
+
+| 段 | すること | 保存が必要か |
+| --- | --- | --- |
+| 1 | 何もしない（メニューから走らせることの対照） | 不要（2 回） |
+| 2 | `GetOptions` → `SetOptions`（同じ値）→ `SetOptions`（元の値） | 不要 |
+| 3 | `SetUndoMethod(kUndoSwapObjects)` → `NameUndoEvent` → `EndAndRemoveUndoEvent`（書き出さない） | **必要**（2 回） |
+| 4 | `OpenPDFDocument` → `ClosePDFDocument`（頁を書かない） | 不要 |
+| 5 | `OpenPDFDocument` → `ExportPDFPages(シート)` → `ClosePDFDocument`（囲まない。更新の 3 つは真） | **必要** |
+| 6 | 5 を更新の 3 つを偽にして | **必要** |
+| 7 | 5 を自分のイベント（`kUndoSwapObjects`）で囲み `EndAndRemoveUndoEvent` で捨てる | **必要** |
+| 8 | 7 を更新の 3 つを偽にして | **必要** |
+
+- 3・7・8 の `EndAndRemoveUndoEvent` はどれも `yes`。各段の戻り値は 0。
+- 「不要」の段では Ctrl+S でファイルの更新時刻が変わらず「保存する変更はありません」と出た。「必要」の段では更新時刻が変わった。
+- mac ではこの切り分けを走らせていない。
