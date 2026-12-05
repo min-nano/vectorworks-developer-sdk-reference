@@ -257,6 +257,16 @@ VW 2026 Update 6（Build 872399）x64・Windows 11 Pro ARM64 の VM（UTM）の 
   `0xC0000005` で落ちた**（`VwSdkProbes` の殻だけ。手で同じ操作をした回。WER のフルダンプ）。
   上の #269 の 1 回とオフセットまで同じ（`+0x3699c7e`）。計測の 30 回では出ていない。
 
+**VM の GPU を有効にした後**（2026-12-06。[issue #356](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/356)。
+VM の表示装置は `Red Hat VirtIO GPU 3D controller`。VW 2026（31.6.0.872399）・`VwSdkProbes` の殻あり）:
+
+- 動いている VW（pid 1036）が読み込んでいた描画のモジュールは `dxgi`・`d3d11`・`d3d9`・`d3d12`・
+  `D3D12Core`・`d3d10`・`d3d10core`・`Microsoft.Internal.WarpPal.dll`・`OPENGL32`・`Qt5OpenGL`・
+  `D3DCOMPILER_43`。**`d3d10warp.dll` は無かった。**
+- 01:01 の起動から 02:05 まで、同じ起動のまま新しい図面を約 30 枚（「名称未設定 1」〜「30」。
+  多くは MCP ブリッジの `new_document`、一部は Ctrl+N）開いて描かせ、閉じた。落ちは 0 回。上の手順
+  （起動ごとにホーム画面の「新規用紙」）の 30 回ではない。
+
 ## 「開発元不明のプラグイン」のダイアログが出る条件と有効化の記録の実測（Windows・macOS）
 
 （[issue #258](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/258)。
