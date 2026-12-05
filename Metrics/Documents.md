@@ -374,6 +374,91 @@ GAD は 0 枚になった後の `GetActiveDocument`。「—」は終了を頼�
 - `0b1e0bd` の無題 A・B を `close` A → B の順に閉じた回は、矩形を確かめるため、閉じる前に A のタブを前面にした。
 - `GetActiveDocument` の値は読んでいない（片付けが `CloseDocument()` を呼んだかをログで見た）。
 
+**プローブで直に読んだ回（Windows・VW 2025）**: VW 2025（30.8.0、build 841679）/ Windows 11（DirectX の無い仮想環境）。
+2026-11-25。プローブ `ghost-close`（#321 のもの〔PR #322 のコミット `575fc69`〕に、`GetCurrentLayer` の値・カレントレイヤの
+図形の数・ファイルの大きさと更新時刻・開いている図面を名前で引く口を足した。PR #328 のコミット `0c654f9`）を、2025 の SDK
+（`2025-NNA-eng-win-SDK`）でビルドした殻・本体（ビルド `f61aaaef93fe`）で、ブリッジ＝殻のタイマーの刻みの中から走らせた。
+図面は `OpenDocumentPath(nullptr)`、変更は undo イベントの中の矩形。「閉じる」は `DoMenuName("Close", 0)`。
+確認は 100 ms の見張りのタイマーが文言を書いた。
+
+宣言の比較: 2025 と 2026 の `ISDK.h` から `CloseDocument`・`GetActiveDocument`・`GetOpenFilesList`・`SwitchToOpenFile`・
+`CloseAllFilesAndQuitVectorworks`・`GetCurrentLayer`・`OpenDocumentPath`・`SaveActiveDocumentPath`・`DoMenuName`・
+`IsDocumentReady`・`MarkCurrentDocChanged`・`EndUndoEvent` などの行を抜いて `diff`（差なし。`IApplication.h` の行も含め 20 行ずつ）。
+`struct SOpenFileInformation` と `IApplication.h` の全体も差なし。
+
+操作の間に 4 秒ずつメッセージを回した回（GAD は一覧が空になった後の `GetActiveDocument`。`GetCurrentLayer` はどれも nil）:
+
+| 形 | GAD | 終了の確認 |
+| --- | --- | --- |
+| A 保存 → event。A→B、終了 | `true`（`C:\Program Files\VW2025\d-a.vwx`、`outSaved=no`） | 「ファイル「d-a.vwx」で行った変更を保存しますか?」。見張りが「はい」を `BM_CLICK` → 戻らない |
+| 同上（`h-a.vwx`。見張りは押さない） | 同上 | 同じ確認。画面で「はい」をクリック → 戻らない |
+| A 無題 event。A→B、終了（見張りは押さない） | `true` | 「名称未設定 2」の確認。画面で「はい」をクリック → 戻らない。保存先の窓は出ない |
+| A 保存 → event → `DoMenuName("Undo", 0)`。A→B、終了 | `true`（`u-a.vwx`） | 出る。見張りが「キャンセル」→ 戻った（1283 ms）。GAD は `true` のまま、`CloseDocument()` 1 回（439 ms）で `false` |
+| 無題 3 枚（A・B event）。A→B→C | B、`CloseDocument()` で A、もう 1 回で `false`（493・446 ms） | — |
+| 無題 A・B（event）と保存済みの C。A→B、C を「閉じる」 | `false`（「閉じる」の戻り値 0。新しい窓なし） | — |
+
+- 「はい」の後: 保存済みの 2 回は `d-a.vwx`・`h-a.vwx` の大きさと更新時刻が変わらず、VW のログは `FILING: closing (4)` の後に
+  保存の行が無い。プロセスは残り、ホーム画面のまま。1 回目は CPU がほぼ動かず、メッセージには応えた。
+  見た長さは 1 回目が約 3 分、2 回目が 2 分前後、3 回目（無題）が 30 秒余り。どれも強制終了した。
+- 最後の形の後、GAD が `false` の状態で `CloseDocument()` を呼ぶと（75 ms）、GAD が `true`・空のパスになった。
+- 取り消しは、`DoMenuName("Undo", 0)` が 0、状態バーが「取り消し: ghost」。もう一度呼ぶと（次の実行）0 で、状態バーが
+  「取り消しできる処理がありません」。画面に矩形は無かった。カレントレイヤを `FirstMemberObj` / `NextObject` で数えると、
+  空 1・矩形の後 2・取り消しの後も 2。
+- 下の 3 形は同じ起動で続けて走らせた。片付けた後に新規の図面を開いても落ちなかった（2 回）。
+
+メッセージを回さない回（同じ呼び出しの中で続けて操作した）で読めた GAD: 無題 A（event）→ B を A→B の順で閉じる 4 回とも
+`true`（A の名前）。うち `CloseDocument()` で片付けて戻った 2 回は `false`（387・467 ms）。B→A の順（1 回）・1 枚だけ（2 回）は
+`false`。閉じた A への `SwitchToOpenFile` は `false`。
+
+メッセージを回さない回では VW が 6 回落ちた（イベントログに残った 2 回は 0xc0000005・実行先 0 番地）。落ちた所:
+
+| 回 | 直前まで | 最後に通った所 |
+| --- | --- | --- |
+| 1 | 起動直後。A→B で残し、`SwitchToOpenFile(A)` | 片付けの `CloseDocument()` |
+| 2 | 残して片付けた（GAD `false`） | 続けて新規を開く |
+| 3 | 残して片付け、呼び出しを終えた | 次の呼び出しの前後（新規を開く） |
+| 4 | 残したまま（片付けなし） | 続けて新規を開く |
+| 5 | 残りなし（1 枚閉じ、新規 1 枚に矩形）で呼び出しを終えた | 次の呼び出しの前後 |
+| 6 | 2 枚の A を閉じた（一覧は C だけ） | C の「閉じる」 |
+
+後から閉じる形 → 新規を 2 回開いた対照（メッセージを回さない。残りなし）は落ちなかった。メッセージを回した 6 形（起動 4 回）では
+1 度も落ちていない。
+
+#### 取り消した後に閉じる形と、確認の「保存」（#323。mac・VW 2026）
+
+**問い**（[issue #323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323) の残り）: 上の Windows の
+節で測った「取り消した後に閉じる形」と、終了の確認で保存を押したときを、mac で。
+
+**環境**: VW 2026（31.6.0、build 872399）/ macOS 26.6.2（仮想環境）。プローブ `ghost-close`（本体のビルド
+`fa6ac6126d1f`。#321 のプローブにファイルのハッシュを出す行を足したもの）を MCP ブリッジで走らせた＝**殻のタイマーの
+刻みの中**。2026-12-05。
+
+**手順**: #321 と同じ（走り出しの新規図面を閉じて 0 枚にし、`OpenDocumentPath(nullptr)` で A・B を開き、
+`SwitchToOpenFile` → `CloseDocument()`）。A は `SaveActiveDocumentPath` で一時フォルダへ保存し、undo イベントの中で
+矩形を描いた（event）。取り消しは `DoMenuName("Undo", 0)`。「図形の数」はカレントレイヤを `FirstMemberObj` /
+`NextObject` で数えた数。終了は `CloseAllFilesAndQuitVectorworks(true, false)` で、見張りのタイマーが出た窓の
+文言を書き、指定のボタンを押す。ファイルは大きさ・更新時刻・中身のハッシュ（FNV-1a）を前後で比べた。各形 1 回。
+
+| 形 | 図形の数（保存後 → event → 取り消し） | `Undo` の戻り値 | GAD（0 枚の後） | 終了の確認 | 押した後 |
+| --- | --- | --- | --- | --- | --- |
+| R1: A 保存 → event → 1.5 秒回す → 取り消し → 1.5 秒回す。A→B（同じ呼び出し） | 1 → 2 → 2 | 0 | `true`（`/Applications/VW2026/u-a.vwx`） | 「ファイル「u-a.vwx」で行った変更を保存しますか?」 | キャンセル → 戻った（1229 ms）。GAD `true` のまま。`CloseDocument()`（8 ms）で `false` |
+| R1b: A 保存 → event で呼び出しを終え、次の呼び出しで取り消し 2 回 → A→B | 1 → 2 → 2 → 2 | 0・0 | `true`（`/Applications/VW2026/u2-a.vwx`） | 「ファイル「u2-a.vwx」で行った変更を保存しますか?」 | キャンセル → 戻った（1346 ms）。`CloseDocument()`（13 ms）で `false` |
+| R2: A 保存 → event。A→B | 1 → 2 | — | `true`（`/Applications/VW2026/s-a.vwx`） | 「ファイル「s-a.vwx」で行った変更を保存しますか?」 | **保存**（窓が出て 1102 ms 後に押した）→ **VW が落ちた**（SIGSEGV） |
+
+- 確認の窓はどれも `NSAlertPanel`（シートではない）で、文言は「保存しない場合、変更は失われます。」、ボタンは
+  「保存」「保存しない」「キャンセル」。窓が出たのは終了を頼んでから 101〜205 ms。
+- R1・R1b のファイル: `u-a.vwx` は 33690 バイト・ハッシュ `472a5d6056c78d84`、`u2-a.vwx` は 33695 バイト・
+  `71d3affbef14e66c` で、保存の直後と片付けの後で同じ（更新時刻も同じ）。
+- 取り消しの効き目は画面で見ていない（ブリッジからは絵が見えない）。図形の数は Windows の回と同じく減らなかった。
+- R2 の落ち方: クラッシュレポートは `EXC_BAD_ACCESS`（`KERN_INVALID_ADDRESS at 0x86f`）、落ちたスレッドは
+  `Vectorworks` の中 6 段 → プローブの `GcQuit`（`CloseAllFilesAndQuitVectorworks` を呼ぶ所）→ 殻の `RunOne` → 殻の
+  タイマー。レポートの時刻は 11:34:43、VW のログでは `FILING: closing (4) file: 's-a.vwx'` の 2 秒後に
+  `NNAExceptionHandlerDelegate` が出て終わり、間に保存の行は無い。
+- R2 の後のファイル: 一時フォルダの `s-a.vwx` は 33685 バイト・`c972c368e7967314`・更新 11:34:41 で、保存の直後と同じ。
+  GAD が指していた `/Applications/VW2026/s-a.vwx` はできていない。同じフォルダの `VW Backup` にあるのは、プローブが
+  保存したときのバックアップ（`s-a-バックアップ-20261205113441.vwx`。R1・R1b の分も同様）だけ。
+- 無題の図面が残った形で「保存」を押す回は走らせていない（R2 で落ちたため）。
+
 ### `.sta` を `OpenDocumentPath` へ渡した実測
 
 `.sta` の拡張子を持つファイルのパスを `OpenDocumentPath` へ渡したときのログ:
