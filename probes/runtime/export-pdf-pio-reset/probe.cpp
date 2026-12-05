@@ -7,7 +7,9 @@
 //	これまでの 3 回は、中身のハンドルやシート名で見ようとして見分けられなかった（Metrics
 //	「PDF Export」）。ここでは、パラメータの値をリセットせずに書き換え（VWParametricObj::
 //	SetParamString。レコードを書くだけ）、書き出しの後に中の文字がその値に変わったかで見る。
-//	リセットされなければ文字は古いまま、リセットされれば新しい値になる。最後に ResetObject
+//	リセットされなければ文字は古いまま、リセットされれば新しい値になる。文字に出る値の無い
+//	もの（図枠・データタグ）は、自分の undo イベントを開いたまま書き出し、中身の数が
+//	ResetObject と同じに増えるか（作り直すと閉じるまで古い中身も数に入る）で見る。最後に ResetObject
 //	を呼んで、そのパラメータが本当に文字に効くことを確かめる（対照）。
 //
 //	「オブジェクトの設定」のダイアログは、作る前に DefineCustomObject(…, kCustomObjectPrefNever)
@@ -256,7 +258,9 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 	};
 	const std::vector<PrCase> cases = {
 		{"D", "3 updates off, plain", &off, false},
+		{"E", "3 updates off, own event removed", &off, true},
 		{"P", "only fResetPluginObjects on, plain", &pioOnly, false},
+		{"Q", "only fResetPluginObjects on, own event removed", &pioOnly, true},
 		{"A", "3 updates on, plain", &on, false},
 		{"B", "3 updates on, own event removed", &on, true},
 	};
