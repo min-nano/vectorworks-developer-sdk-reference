@@ -374,6 +374,91 @@ GAD は 0 枚になった後の `GetActiveDocument`。「—」は終了を頼�
 - `0b1e0bd` の無題 A・B を `close` A → B の順に閉じた回は、矩形を確かめるため、閉じる前に A のタブを前面にした。
 - `GetActiveDocument` の値は読んでいない（片付けが `CloseDocument()` を呼んだかをログで見た）。
 
+**プローブで直に読んだ回（Windows・VW 2025）**: VW 2025（30.8.0、build 841679）/ Windows 11（DirectX の無い仮想環境）。
+2026-11-25。プローブ `ghost-close`（#321 のもの〔PR #322 のコミット `575fc69`〕に、`GetCurrentLayer` の値・カレントレイヤの
+図形の数・ファイルの大きさと更新時刻・開いている図面を名前で引く口を足した。PR #328 のコミット `0c654f9`）を、2025 の SDK
+（`2025-NNA-eng-win-SDK`）でビルドした殻・本体（ビルド `f61aaaef93fe`）で、ブリッジ＝殻のタイマーの刻みの中から走らせた。
+図面は `OpenDocumentPath(nullptr)`、変更は undo イベントの中の矩形。「閉じる」は `DoMenuName("Close", 0)`。
+確認は 100 ms の見張りのタイマーが文言を書いた。
+
+宣言の比較: 2025 と 2026 の `ISDK.h` から `CloseDocument`・`GetActiveDocument`・`GetOpenFilesList`・`SwitchToOpenFile`・
+`CloseAllFilesAndQuitVectorworks`・`GetCurrentLayer`・`OpenDocumentPath`・`SaveActiveDocumentPath`・`DoMenuName`・
+`IsDocumentReady`・`MarkCurrentDocChanged`・`EndUndoEvent` などの行を抜いて `diff`（差なし。`IApplication.h` の行も含め 20 行ずつ）。
+`struct SOpenFileInformation` と `IApplication.h` の全体も差なし。
+
+操作の間に 4 秒ずつメッセージを回した回（GAD は一覧が空になった後の `GetActiveDocument`。`GetCurrentLayer` はどれも nil）:
+
+| 形 | GAD | 終了の確認 |
+| --- | --- | --- |
+| A 保存 → event。A→B、終了 | `true`（`C:\Program Files\VW2025\d-a.vwx`、`outSaved=no`） | 「ファイル「d-a.vwx」で行った変更を保存しますか?」。見張りが「はい」を `BM_CLICK` → 戻らない |
+| 同上（`h-a.vwx`。見張りは押さない） | 同上 | 同じ確認。画面で「はい」をクリック → 戻らない |
+| A 無題 event。A→B、終了（見張りは押さない） | `true` | 「名称未設定 2」の確認。画面で「はい」をクリック → 戻らない。保存先の窓は出ない |
+| A 保存 → event → `DoMenuName("Undo", 0)`。A→B、終了 | `true`（`u-a.vwx`） | 出る。見張りが「キャンセル」→ 戻った（1283 ms）。GAD は `true` のまま、`CloseDocument()` 1 回（439 ms）で `false` |
+| 無題 3 枚（A・B event）。A→B→C | B、`CloseDocument()` で A、もう 1 回で `false`（493・446 ms） | — |
+| 無題 A・B（event）と保存済みの C。A→B、C を「閉じる」 | `false`（「閉じる」の戻り値 0。新しい窓なし） | — |
+
+- 「はい」の後: 保存済みの 2 回は `d-a.vwx`・`h-a.vwx` の大きさと更新時刻が変わらず、VW のログは `FILING: closing (4)` の後に
+  保存の行が無い。プロセスは残り、ホーム画面のまま。1 回目は CPU がほぼ動かず、メッセージには応えた。
+  見た長さは 1 回目が約 3 分、2 回目が 2 分前後、3 回目（無題）が 30 秒余り。どれも強制終了した。
+- 最後の形の後、GAD が `false` の状態で `CloseDocument()` を呼ぶと（75 ms）、GAD が `true`・空のパスになった。
+- 取り消しは、`DoMenuName("Undo", 0)` が 0、状態バーが「取り消し: ghost」。もう一度呼ぶと（次の実行）0 で、状態バーが
+  「取り消しできる処理がありません」。画面に矩形は無かった。カレントレイヤを `FirstMemberObj` / `NextObject` で数えると、
+  空 1・矩形の後 2・取り消しの後も 2。
+- 下の 3 形は同じ起動で続けて走らせた。片付けた後に新規の図面を開いても落ちなかった（2 回）。
+
+メッセージを回さない回（同じ呼び出しの中で続けて操作した）で読めた GAD: 無題 A（event）→ B を A→B の順で閉じる 4 回とも
+`true`（A の名前）。うち `CloseDocument()` で片付けて戻った 2 回は `false`（387・467 ms）。B→A の順（1 回）・1 枚だけ（2 回）は
+`false`。閉じた A への `SwitchToOpenFile` は `false`。
+
+メッセージを回さない回では VW が 6 回落ちた（イベントログに残った 2 回は 0xc0000005・実行先 0 番地）。落ちた所:
+
+| 回 | 直前まで | 最後に通った所 |
+| --- | --- | --- |
+| 1 | 起動直後。A→B で残し、`SwitchToOpenFile(A)` | 片付けの `CloseDocument()` |
+| 2 | 残して片付けた（GAD `false`） | 続けて新規を開く |
+| 3 | 残して片付け、呼び出しを終えた | 次の呼び出しの前後（新規を開く） |
+| 4 | 残したまま（片付けなし） | 続けて新規を開く |
+| 5 | 残りなし（1 枚閉じ、新規 1 枚に矩形）で呼び出しを終えた | 次の呼び出しの前後 |
+| 6 | 2 枚の A を閉じた（一覧は C だけ） | C の「閉じる」 |
+
+後から閉じる形 → 新規を 2 回開いた対照（メッセージを回さない。残りなし）は落ちなかった。メッセージを回した 6 形（起動 4 回）では
+1 度も落ちていない。
+
+#### 取り消した後に閉じる形と、確認の「保存」（#323。mac・VW 2026）
+
+**問い**（[issue #323](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/323) の残り）: 上の Windows の
+節で測った「取り消した後に閉じる形」と、終了の確認で保存を押したときを、mac で。
+
+**環境**: VW 2026（31.6.0、build 872399）/ macOS 26.6.2（仮想環境）。プローブ `ghost-close`（本体のビルド
+`fa6ac6126d1f`。#321 のプローブにファイルのハッシュを出す行を足したもの）を MCP ブリッジで走らせた＝**殻のタイマーの
+刻みの中**。2026-12-05。
+
+**手順**: #321 と同じ（走り出しの新規図面を閉じて 0 枚にし、`OpenDocumentPath(nullptr)` で A・B を開き、
+`SwitchToOpenFile` → `CloseDocument()`）。A は `SaveActiveDocumentPath` で一時フォルダへ保存し、undo イベントの中で
+矩形を描いた（event）。取り消しは `DoMenuName("Undo", 0)`。「図形の数」はカレントレイヤを `FirstMemberObj` /
+`NextObject` で数えた数。終了は `CloseAllFilesAndQuitVectorworks(true, false)` で、見張りのタイマーが出た窓の
+文言を書き、指定のボタンを押す。ファイルは大きさ・更新時刻・中身のハッシュ（FNV-1a）を前後で比べた。各形 1 回。
+
+| 形 | 図形の数（保存後 → event → 取り消し） | `Undo` の戻り値 | GAD（0 枚の後） | 終了の確認 | 押した後 |
+| --- | --- | --- | --- | --- | --- |
+| R1: A 保存 → event → 1.5 秒回す → 取り消し → 1.5 秒回す。A→B（同じ呼び出し） | 1 → 2 → 2 | 0 | `true`（`/Applications/VW2026/u-a.vwx`） | 「ファイル「u-a.vwx」で行った変更を保存しますか?」 | キャンセル → 戻った（1229 ms）。GAD `true` のまま。`CloseDocument()`（8 ms）で `false` |
+| R1b: A 保存 → event で呼び出しを終え、次の呼び出しで取り消し 2 回 → A→B | 1 → 2 → 2 → 2 | 0・0 | `true`（`/Applications/VW2026/u2-a.vwx`） | 「ファイル「u2-a.vwx」で行った変更を保存しますか?」 | キャンセル → 戻った（1346 ms）。`CloseDocument()`（13 ms）で `false` |
+| R2: A 保存 → event。A→B | 1 → 2 | — | `true`（`/Applications/VW2026/s-a.vwx`） | 「ファイル「s-a.vwx」で行った変更を保存しますか?」 | **保存**（窓が出て 1102 ms 後に押した）→ **VW が落ちた**（SIGSEGV） |
+
+- 確認の窓はどれも `NSAlertPanel`（シートではない）で、文言は「保存しない場合、変更は失われます。」、ボタンは
+  「保存」「保存しない」「キャンセル」。窓が出たのは終了を頼んでから 101〜205 ms。
+- R1・R1b のファイル: `u-a.vwx` は 33690 バイト・ハッシュ `472a5d6056c78d84`、`u2-a.vwx` は 33695 バイト・
+  `71d3affbef14e66c` で、保存の直後と片付けの後で同じ（更新時刻も同じ）。
+- 取り消しの効き目は画面で見ていない（ブリッジからは絵が見えない）。図形の数は Windows の回と同じく減らなかった。
+- R2 の落ち方: クラッシュレポートは `EXC_BAD_ACCESS`（`KERN_INVALID_ADDRESS at 0x86f`）、落ちたスレッドは
+  `Vectorworks` の中 6 段 → プローブの `GcQuit`（`CloseAllFilesAndQuitVectorworks` を呼ぶ所）→ 殻の `RunOne` → 殻の
+  タイマー。レポートの時刻は 11:34:43、VW のログでは `FILING: closing (4) file: 's-a.vwx'` の 2 秒後に
+  `NNAExceptionHandlerDelegate` が出て終わり、間に保存の行は無い。
+- R2 の後のファイル: 一時フォルダの `s-a.vwx` は 33685 バイト・`c972c368e7967314`・更新 11:34:41 で、保存の直後と同じ。
+  GAD が指していた `/Applications/VW2026/s-a.vwx` はできていない。同じフォルダの `VW Backup` にあるのは、プローブが
+  保存したときのバックアップ（`s-a-バックアップ-20261205113441.vwx`。R1・R1b の分も同様）だけ。
+- 無題の図面が残った形で「保存」を押す回は走らせていない（R2 で落ちたため）。
+
 ### `.sta` を `OpenDocumentPath` へ渡した実測
 
 `.sta` の拡張子を持つファイルのパスを `OpenDocumentPath` へ渡したときのログ:
@@ -832,6 +917,169 @@ VW 同梱ライブラリのコピー（270 MB。図形 5 個で、大半はテ�
 - `OpenDocumentPath` は確認を出さずにコピーで開き、戻り値は `true` だった。
 - 変換後の名前のファイル（`v2024 v2026.vwx`）は、開いた時点では**元のフォルダにできない**。
 
+### 同じ名前のコピーを 2 枚開いた実測（#326）
+
+**Windows**: VW 2025（30.8.0 build 841679）/ Windows 11 Pro 10.0.26300（ARM64 の仮想マシン）。2026-12-04。VW は High で動く。
+プローブ `copy-names`（PR #331 のコミット `4457fa7`。2025 の SDK でビルドした本体 `cb801d773684`）を、ブリッジの `vw_run_probe`
+（`new_document=true`）で 3 回走らせた。1 回目（本体 `ff456b963fcd`・コミット `f05e31e`）は古い版の見本を取り違え、2 回目は見本を作れず、
+3 回目で古い版まで測れた。無題・読み取り専用・使用中の結果は 3 回とも同じ形だった。
+
+手順（コードの要点）:
+
+1. 無題: `OpenDocumentPath(nullptr, false)` で 3 枚（U1〜U3）→ 2 枚目を閉じて U4 → U4 を閉じて U5 → 全部閉じて U6。U6 を `a\ro.vwx` へ保存して見本にする。
+   開くたびに `CreateLayer` で固有の名前のレイヤ（目印 `cn-<連番>-<札>`）を足す。
+2. 種類ごとに、`<作業用>\a\<名前>.vwx`（A）・`<作業用>\b\<名前>.vwx`（B）・`<作業用>\a\<別の名前>.vwx`（X）・もう一度 A（A2）を
+   `OpenDocumentPath(<P>, false)` で開き、`GetOpenFilesList` のパス・`fFileRef`・`fIsInMemoryOnly` を並べる。
+   開いた全部へ `SwitchToOpenFile(fileRef)` → 前面の目印のレイヤを読む（行きと帰りの 2 往復）。
+   A を `CloseDocument()` で閉じて同じことをし、A をもう一度開く（A3）。B を `<作業用>\out\<名前>-saved.vwx` へ `SaveActiveDocumentPath`。
+3. 読み取り専用は属性で（`permissions` で書き込みを外す）。使用中はプローブ自身が `FileAccess.ReadWrite`・`FileShare.Read` で握る。
+4. 古い版の見本: 1 回目は `Libraries` の中の小さな `.vwx` のうち、先頭の最初の `VW<版>` が 30 未満のもの
+   （`Defaults\ConnectCAD\Device\Devices.vwx`。先頭は `VW27.0.0 VW30.0.0`——2022 で作り 2025 で保存したもの）を選んだ。
+   2 回目は新規の図面を `ExportDocument(<P>, version)` で書き出した。3 回目は 2 回目に書けた `export-29.vwx` を
+   `%TEMP%\VwSdkProbes-copy-names-old.vwx` に置いた。
+
+無題（1 回目）:
+
+| 段 | 開いている無題（fileRef: パス） |
+| --- | --- |
+| 走り出し | 2: 名称未設定 1 |
+| U1〜U3 | 5: 名称未設定 2・6: 名称未設定 3・7: 名称未設定 4 |
+| U2 を閉じて U4 | 5・7・**8: 名称未設定 5** |
+| U4 を閉じて U5 | 5・7・**9: 名称未設定 6** |
+| 全部閉じて U6 | **10: 名称未設定 7** |
+
+- 2 回目は「名称未設定 8」から始まった（同じ起動の続き）。
+
+読み取り専用・使用中（1 回目。`<作業用>` は `%TEMP%\VwSdkProbes-copy-names-17963406474`）:
+
+| 開いたもの | 読み取り専用のパス | 使用中のパス | 所要 |
+| --- | --- | --- | --- |
+| A `a\ro.vwx` / `a\held.vwx` | `C:\Program Files\VW2025\ro コピー 1` | `…\held コピー 1` | 804 / 839 ms |
+| B `b\ro.vwx` / `b\held.vwx` | `ro コピー 2` | `held コピー 2` | 929 / 1038 ms |
+| X `a\other.vwx` / `a\held2.vwx` | `other コピー 1` | `held2 コピー 1` | 1031 / 1181 ms |
+| A2（A をもう一度） | `ro コピー 3` | `held コピー 3` | 905 / 1098 ms |
+| A を閉じた後の A3 | `ro コピー 4` | `held コピー 4` | 858 / 894 ms |
+
+- どれも `OpenDocumentPath` は `true`・確認なし・`fIsInMemoryOnly=yes`。
+- B を保存すると、B だけがそのパス・`fIsInMemoryOnly=no` になった（`GSError=0`）。
+- `SwitchToOpenFile` はすべて `true` で、前へ出た図面の目印は名指した図面のものと一致した（A を閉じる前と後）。
+
+古い版の見本:
+
+| 回 | 見本 | `OpenDocumentPath` |
+| --- | --- | --- |
+| 1 | `Devices.vwx`（先頭の版を 27 と読んだ。実は 2025 で保存） | 4 つとも `false`（1〜9 ms）。図面は増えない |
+| 2 | `ExportDocument` で作る（下） | —（30 未満の版が読めず、見本なしで終えた） |
+| 3 | `ExportDocument(…, 29)` の書いたファイル | 開けた（下） |
+
+`ExportDocument`（2 回目。前面は新規の無題 1 枚。保存した版は先頭の `VW<版>` で読んだので、どれも 0）:
+
+| `version` | 戻り値 | 所要 | ファイル | 先頭の文字 |
+| --- | --- | --- | --- | --- |
+| 29 | `true` | 69 ms | 30,685 バイト | `VectorWorks 220` |
+| 2024 | `false` | 0 ms | 無い | — |
+| 28 | `true` | 40 ms | 30,619 バイト | `VectorWorks 217` |
+| 2023 | `false` | 0 ms | 無い | — |
+
+- 2025 が保存した `.vwx` の先頭は `VW27.0.0 VW30.0.0`（`Devices.vwx`）の形だった。
+- `ISDK.h:2711` の宣言 `ExportDocument(IFileIdentifier* fileID, short version)` に説明のコメントは無い（`sdk-grep`）。
+
+古い版（3 回目。`<作業用>` は `%TEMP%\VwSdkProbes-copy-names-17963420956`。見本は 29 の書き出し）:
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a\old.vwx` | `C:\Program Files\VW2025\old_v2025.vwx` | 46 | 1237 ms |
+| B `b\old.vwx` | **`C:\Program Files\VW2025\old_v2025.vwx`**（A と同じ） | 47 | 1029 ms |
+| X `a\old2.vwx` | `old2_v2025.vwx` | 48 | 984 ms |
+| A2（A をもう一度。A は開いている） | **`old_v2025B.vwx`** | 49 | 990 ms |
+| A を閉じた後の A3 | **`old_v2025.vwx`**（B と同じ） | 50 | 1305 ms |
+| 読み取り専用の A・B・A2・A3 | `oldro_v2025.vwx`・`oldro_v2025.vwx`・`oldro_v2025B.vwx`・`oldro_v2025.vwx` | 51〜54 | 965〜1063 ms |
+
+- どれも `true`・確認なし・`fIsInMemoryOnly=yes`。重なった 2 枚（46 と 47、47 と 50、51 と 52、52 と 54）への `SwitchToOpenFile` は
+  どれも `true` で、目印は名指したほうのものだった。
+- B（47）を `out\old-saved.vwx` へ保存すると、47 だけがそのパス・`fIsInMemoryOnly=no` になり、50 は `old_v2025.vwx` のまま残った。
+
+**mac**: VW 2026（31.6.0(872399)）/ macOS 26.6.2（仮想マシン）。2026-12-05。プローブ `copy-names`（PR #331 のコミット `5d6fb02`。
+公開ビルドの本体 `d911ef67ce5c`）を、ブリッジの `vw_run_probe`（`new_document=true`）で同じ起動の中で 3 回走らせた。手順は Windows と同じ
+（使用中の段だけ、mac ではプローブが握らず、一時ディレクトリの `VwSdkProbes-copy-names-held.txt` に書いたファイルを開く）。
+走り出しの一覧には、前の調査（#303）で開いた保存済みの `c1.vwx`（fileRef 2）が 1 枚残っていた。
+
+| 回 | 古い版の見本 | 使用中の見本 | 結果 |
+| --- | --- | --- | --- |
+| 1 | 置かない（プローブが作る） | 置かない | 無題・読み取り専用は測れた。古い版は見本なしで失敗（下） |
+| 2 | 1 回目に書けた `export-29.vwx` を `$TMPDIR/VwSdkProbes-copy-names-old.vwx` に置いた | 置かない | 全段を通った |
+| 3 | 同上 | 他人の名前の `.lck` を手で置いた 3 つ（下） | 全段を通った |
+
+`ExportDocument`（1 回目。前面は新規の無題 1 枚）:
+
+| `version` | 戻り値 | 所要 | ファイル | 先頭の文字 |
+| --- | --- | --- | --- | --- |
+| 30 | `true` | 961 ms | 41,365 バイト | `VectorWorks 223` |
+| 2025 | `false` | 0 ms | 無い | — |
+| 29 | `true` | 23 ms | 41,340 バイト | `VectorWorks 220` |
+| 2024 | `false` | 0 ms | 無い | — |
+
+- プローブは書き出しの版を先頭の `VW<版>` で読むので、どれも 0 と読み、`Libraries` の中も 31 しか見つからず「古い版の見本が無い」で終えた
+  （Windows の 2 回目と同じ）。
+- 先頭は `00 00 09 e0 … 00 20` の後に `VectorWorks 220` と、シリアルの一部（`EMXJAZ-G1P0ZB`）が続く。VW 2026 が保存した `.vwx` の先頭は
+  `VW31.6.0 VW31.6.0`。
+
+無題（3 回の各回。fileRef: パス）:
+
+| 段 | 1 回目 | 2 回目 | 3 回目 |
+| --- | --- | --- | --- |
+| 走り出し | 5: 名称未設定 2 | 18: 名称未設定 10 | 39: 名称未設定 17 |
+| U1〜U3 | 6〜8: 名称未設定 3〜5 | 19〜21: 11〜13 | 40〜42: 18〜20 |
+| U2 を閉じて U4 | 9: 名称未設定 6 | 22: 14 | 43: 21 |
+| U4 を閉じて U5 | 10: 名称未設定 7 | 23: 15 | 44: 22 |
+| 全部閉じて U6 | 11: 名称未設定 8 | 24: 16 | 45: 23 |
+
+- どれも `OpenDocumentPath(nullptr)` は `true`（258〜309 ms）、`fIsInMemoryOnly=yes`。
+
+読み取り専用（`<作業用>` は `$TMPDIR/VwSdkProbes-copy-names-<エポック秒>`）:
+
+| 開いたもの | 1 回目 | 2 回目 | 3 回目 | 所要 |
+| --- | --- | --- | --- | --- |
+| A `a/ro.vwx` | `/Applications/VW2026/ro コピー 1` | `ro コピー 5` | `ro コピー 9` | 415〜565 ms |
+| B `b/ro.vwx` | `ro コピー 2` | `ro コピー 6` | `ro コピー 10` | 415〜467 ms |
+| X `a/other.vwx` | `other コピー 1` | `other コピー 2` | `other コピー 3` | 418〜463 ms |
+| A2（A をもう一度） | `ro コピー 3` | `ro コピー 7` | `ro コピー 11` | 444〜449 ms |
+| A を閉じた後の A3 | `ro コピー 4` | `ro コピー 8` | `ro コピー 12` | 410〜436 ms |
+
+- 各回の終わりにはプローブが開いたものをすべて閉じた（「消えた=yes」）。それでも次の回は続きの番号から始まった。
+- どれも `true`・確認なし・`fIsInMemoryOnly=yes`。B を保存すると B だけがそのパス・`fIsInMemoryOnly=no` になった（`GSError=0`）。
+
+古い版（2・3 回目。見本は 29 の書き出し。2 回目の fileRef）:
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a/old.vwx` | `/Applications/VW2026/old v2026.vwx` | 30 | 444 ms |
+| B `b/old.vwx` | **`/Applications/VW2026/old v2026.vwx`**（A と同じ） | 31 | 430 ms |
+| X `a/old2.vwx` | `old2 v2026.vwx` | 32 | 450 ms |
+| A2（A をもう一度。A は開いている） | **`old v2026B.vwx`** | 33 | 440 ms |
+| A を閉じた後の A3 | **`old v2026.vwx`**（B と同じ） | 34 | 445 ms |
+| 読み取り専用の A・B・A2・A3 | `oldro v2026.vwx`・`oldro v2026.vwx`・`oldro v2026B.vwx`・`oldro v2026.vwx` | 35〜38 | 415〜437 ms |
+
+- 3 回目も同じ名前になった（fileRef 55〜63）。どれも `true`・確認なし・`fIsInMemoryOnly=yes`。
+- 重なった 2 枚（30 と 31、31 と 34、35 と 36、36 と 38。3 回目も同じ組）への `SwitchToOpenFile` はどれも `true` で、目印は名指したほうのものだった。
+  ほかの種類も、2 往復のすべてで一致した。
+- B（31）を `out/old-saved.vwx` へ保存すると、31 だけがそのパス・`fIsInMemoryOnly=no` になり、34 は `old v2026.vwx` のまま残った。
+
+使用中の代わりに置いたもの（3 回目）: 2 回目の `ro-saved.vwx`（VW 2026 が保存したもの）を `a/held.vwx`・`b/held.vwx`・`a/held2.vwx` に
+写し、隣に `.held.lck` / `.held2.lck`（`<User>otheruser</User>`・`<Computer>other-mac</Computer>`・`<LockedTime>3879314534</LockedTime>`。
+VW の書く形と同じ XML）を置いた。見張り（#303 の AX のヘルパー。「はい(Y)」を押す）を 60 秒仕掛けた。
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a/held.vwx` | **元のパスのまま**（`fIsInMemoryOnly=no`） | 51 | 719 ms |
+| B `b/held.vwx` | 元のパスのまま | 52 | 443 ms |
+| X `a/held2.vwx` | 元のパスのまま | 53 | 426 ms |
+| A2（A をもう一度。A は開いている） | **`false`**・新しい図面なし | — | 48 ms |
+| A を閉じた後の A3 | 元のパスのまま | 54 | 416 ms |
+
+- 確認の窓は 1 枚も出なかった（見張りが 0 枚）。走らせた後、置いた `.lck` は無くなっていた（閉じたので消えた）。
+  手で置いた `.lck` では使用中にならない（上の「ロックファイル」の節と同じ）ので、これは使用中の測定ではない。
+
 ### `fIsInMemoryOnly=yes` の図面を自分のパスへ上書き保存した実測
 
 | 前面の図面 | 保存先 | `GSError` | ダイアログ | どうなるか |
@@ -985,11 +1233,36 @@ VW 同梱ライブラリのコピー（270 MB。図形 5 個で、大半はテ�
 
 | 起動のしかた | 結果 |
 | --- | --- |
-| `Vectorworks2026.exe`（引数なし。動いている VW あり） | 窓を出さずに消える（1 分以内。終了コードは見ていない） |
-| 普通の利用者のトークン（`SAFER_LEVELID_NORMALUSER`）で同じ | 20 秒ほどは見えるが、窓を出さずに消える。`%LOCALAPPDATA%\CrashDumps` に 16 MB のダンプが残った（中身は読んでいない） |
+| `Vectorworks2026.exe`（引数なし。動いている VW あり） | 窓を出さずに消える（1 分以内。終了コードは下の #302 の追試で 0） |
+| 普通の利用者のトークン（`SAFER_LEVELID_NORMALUSER`）で同じ | 20 秒ほどは見えるが、窓を出さずに消える。`%LOCALAPPDATA%\CrashDumps` に 16 MB のダンプが残った（`libcef.dll` の中のアクセス違反。下の #302 の追試で読んだ） |
 
 mac の `open -n` に当たる起動の引数は見つけられていない（`--new` のような引数を試すところまではしていない）。別の利用者の
 セッションでは、アカウントを作らないと試せないので試していない。
+
+**2 つ目の起動を追った**（#302。2026-11-07。VW 31.6.0(872399)。1 つ目は昇格した普通の起動）
+
+2 つ目を同じ利用者・同じトークンで 7 回起こし、窓・子プロセス・名前付きのオブジェクト・終了コードを外から追った。
+
+| 起こし方 | 結末 |
+| --- | --- |
+| 引数なし（2 回） | 終了コード 0、11.7 秒・12.3 秒。可視の窓は 1 枚も出ない |
+| 環境変数 `APPDATA` を空のフォルダへ | 0・13.1 秒。そのフォルダには何も書かれなかった |
+| `--user-data-dir=<空のフォルダ>` | 0・13.0 秒。CEF はそのフォルダを使った（キャッシュが作られた） |
+| 引数なしで、途中（6.0 / 9.5 / 11.5 秒）にミニダンプを取る | 0・`0xC0000005`・0 |
+| ファイルを引数に（#302 の D1） | 1 つ目がそのファイルを開いた（読み取り専用の確認を 1 つ目が出した） |
+
+- 2 つ目の経過: 1.1 秒で GDI+・IME の隠れた窓、1.4 秒で CEF の窓（`Chrome_WidgetWin_0`）、
+  2 秒で CEF の子プロセス（GPU・ユーティリティ）を起こし、`api.vectorworks.net` の `product-connections` へ POST して 200 が返った
+  （標準エラーに curl の記録が出る）。その後は可視の窓を出さずに約 10 秒待ち、終わった。`VW User Log.txt` には 1 行も書かれなかった。
+- 待っている間の主スレッドのスタックは、MFC の起動（`mfc140u.dll`）から `ProxyWebSupport.dll` を経て `libcef.dll` の中だった（6・9.5・11.5 秒のどれも同じ）。
+  記号が無いので、何を待っているかまでは読めなかった。
+- #293 の 16 MB のダンプ（SAFER のトークンで起こしたもの）は `0xC0000005`・`libcef.dll+0x36732b`・アドレス 0x10 への書き込みだった。
+  今回はミニダンプを取った 1 回が同じ終了コードだった（ダンプのためにスレッドを止めている）。
+- 1 つ目は Web キャッシュ（`%APPDATA%\Nemetschek\Vectorworks Web Cache\2026`）の `lockfile` を排他で握り、題がそのパスの
+  `Chrome_MessageWindow`（メッセージ専用の窓）を持っていた。2 つ目に別の `--user-data-dir` を渡して CEF が別のフォルダを使っても、同じように終わった。
+  どの起動でも 2 つ目の CEF は最後まで初期化していた（`DevTools listening` が出る）。
+- 1 つ目が持つ名前付きのオブジェクトのうち VW 固有のものは `Event \Sessions\1\BaseNamedObjects\VECTORWORKS SERVER THREAD` だけだった。
+  2 つ目がそれを開くのは 300 ms ごとの観察では見えなかった。実行ファイルの文字列に、複数の起動を許す引数らしいものは見つからなかった。
 
 **使用中の代わり**（別のプロセスが `FileShare` を絞って握る。VW 自身も開いている間は書き込みの共有を許していない——#283）
 
