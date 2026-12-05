@@ -1065,6 +1065,12 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 	SxCompile(probe, ledger, vsEngine, "C03",
 			  "VectorScript・CompileScript 構文エラー（showDialogs=true）",
 			  "PROCEDURE P;\nBEGIN\n  ThisIsNotAValidCall(;\nEND;\nRUN(P);\n", true);
+	SxCompile(probe, ledger, vsEngine, "C04",
+			  "VectorScript・CompileScript 成功（showDialogs=false）",
+			  "PROCEDURE P;\nBEGIN\n  Rect(0, 0, 10, 10);\nEND;\nRUN(P);\n", false);
+	SxCompile(probe, ledger, vsEngine, "C05",
+			  "VectorScript・CompileScript 成功（showDialogs=true）",
+			  "PROCEDURE P;\nBEGIN\n  Rect(0, 0, 10, 10);\nEND;\nRUN(P);\n", true);
 
 	// ---- W: プローブの包み ------------------------------------------------------
 	SxWrapped(
@@ -1176,10 +1182,9 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 	SxVs(probe, ledger, vsEngine, "X02", "VectorScript・NIL のハンドルを HMove へ",
 		 "PROCEDURE P;\nVAR h: HANDLE;\nBEGIN\n  h := GetObject('sx-no-such-object');\n"
 		 "  HMove(h, 1, 1);\nEND;\nRUN(P);\n");
-	SxPy(probe, ledger, py, "X03",
-		 "Python・素のまま sys.exit(3)（包みなし。mac・VW 2026 では Py_Exit → exit() の後始末で "
-		 "CPU 100% のまま固まった。強制終了が要る）",
-		 "import sys\nprint('before')\nsys.exit(3)\n");
+	// X03（包みの無い sys.exit(3)）は外した。mac・VW 2026 では Py_Exit → exit() の後始末
+	// （libredshift-core の静的デストラクタ）で CPU 100% のまま固まり、強制終了が要った。
+	// Windows で確かめるときは、固まる前提で戻す。
 
 	ledger.append("done");
 	probe.log("すべての節を通った（足跡簿に done。次の走行は頭からやり直す）");
