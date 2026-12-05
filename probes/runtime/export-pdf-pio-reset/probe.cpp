@@ -4,19 +4,20 @@
 //	[issue #352] IExportPDF の書き出し（fResetPluginObjects）がプラグインオブジェクトを
 //	リセットして図面を変えるかを実測する。
 //
-//	1 回目（PR #353 の e63e53c / 2c073b8）では、既定のプラグインオブジェクトを作って中身
-//	（FirstMemberObj）のハンドルが変わるかで見たが、ResetObject でも変わらないものがあり
-//	見分けられなかった。ここでは図面ラベル（Drawing Label。kObjXPropResetBeforeExport が
-//	yes）をシートに置き、シートレイヤの名前（シート番号）を変えて古くしてから書き出し、
-//	ラベルの中の文字が新しい名前に変わるかで見る。
-//	書き出しは 3 通り: 更新の設定を偽（D）／真・囲まない（A）／真・自分のイベントで囲んで
-//	EndAndRemoveUndoEvent（B）。新規の空図面で 1 回走らせる。図面ラベルを作るときに
-//	「オブジェクトの設定」が出る（人かコンピュータの操作で OK を押す）。
+//	これまでの 3 回は、中身のハンドルやシート名で見ようとして見分けられなかった（Metrics
+//	「PDF Export」）。ここでは、パラメータの値をリセットせずに書き換え（VWParametricObj::
+//	SetParamString。レコードを書くだけ）、書き出しの後に中の文字がその値に変わったかで見る。
+//	リセットされなければ文字は古いまま、リセットされれば新しい値になる。最後に ResetObject
+//	を呼んで、そのパラメータが本当に文字に効くことを確かめる（対照）。
+//
+//	「オブジェクトの設定」のダイアログは、作る前に DefineCustomObject(…, kCustomObjectPrefNever)
+//	で抑える（probes/runtime/README.md）。新規の空図面で 1 回走らせる。
 //
 
 #include "Probe.h"
 
 #include "Interfaces/VectorWorks/Filing/IExportPDF.h"
+#include "VWFC/VWObjects/VWParametricObj.h"
 
 #include <chrono>
 #include <filesystem>
@@ -27,32 +28,92 @@ using namespace VectorWorks::Filing;
 
 namespace
 {
+	using namespace VWFC::VWObjects;
+
+	// kObjXPropResetBeforeExport（MiniCadHookIntf.h:320）。
+	const Sint32 kPrResetBeforeExport = 23;
+
 	std::string PrYesNo(bool value)
 	{
 		return value ? "yes" : "no";
 	}
 
-	// PrCollect は群の中の文字を入れ子まで集めて "|" でつなぐ。
-	void PrCollect(MCObjectHandle group, std::string& out)
+	std::string PrStr(const TXString& value)
 	{
+		return std::string(static_cast<const char*>(value));
+	}
+
+	// PrCollect は群の中の文字を入れ子まで集めて "|" でつなぐ。
+	void PrCollect(MCObjectHandle group, std::string& out, int depth)
+	{
+		if (depth > 8)
+		{
+			return;
+		}
 		for (MCObjectHandle h = gSDK->FirstMemberObj(group); h != nullptr; h = gSDK->NextObject(h))
 		{
 			if (gSDK->GetObjectTypeN(h) == kTextNode)
 			{
-				out += "|" + std::string(static_cast<const char*>(gSDK->GetTextChars(h)));
+				out += "|" + PrStr(gSDK->GetTextChars(h));
 			}
 			else if (gSDK->FirstMemberObj(h) != nullptr)
 			{
-				PrCollect(h, out);
+				PrCollect(h, out, depth + 1);
 			}
 		}
 	}
 
-	std::string PrTexts(MCObjectHandle label)
+	std::string PrTexts(MCObjectHandle pio)
 	{
 		std::string out;
-		PrCollect(label, out);
-		return "texts=" + out;
+		PrCollect(pio, out, 0);
+		return out;
+	}
+
+	int PrCount(MCObjectHandle pio)
+	{
+		int count = 0;
+		for (MCObjectHandle h = gSDK->FirstMemberObj(pio); h != nullptr; h = gSDK->NextObject(h))
+		{
+			++count;
+		}
+		return count;
+	}
+
+	bool PrIsNumber(const std::string& value)
+	{
+		if (value.empty())
+		{
+			return true;
+		}
+		for (char c : value)
+		{
+			if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == ' '))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	struct PrPio
+	{
+		std::string name;
+		MCObjectHandle handle = nullptr;
+		MCObjectHandle first = nullptr;
+		std::vector<TXString> params; // 文字に現れていた文字列のパラメータ
+	};
+
+	std::string PrState(PrPio& pio, const std::string& marker)
+	{
+		MCObjectHandle first = gSDK->FirstMemberObj(pio.handle);
+		std::string texts = PrTexts(pio.handle);
+		std::string out = pio.name + ": marker-in-text=" +
+						  PrYesNo(!marker.empty() && texts.find(marker) != std::string::npos) +
+						  " first-changed=" + PrYesNo(first != pio.first) +
+						  " count=" + std::to_string(PrCount(pio.handle)) + " texts=" + texts;
+		pio.first = first;
+		return out;
 	}
 
 	void PrExport(vwprobe::Report& probe, IExportPDFPtr& pdf, const std::string& sheet,
@@ -77,7 +138,7 @@ namespace
 
 VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェクト", "新規の空図面で 1 回")
 {
-	std::string sheetName = "PR-0";
+	const std::string sheetName = "PR-1";
 	MCObjectHandle sheet = gSDK->CreateLayer(TXString(sheetName.c_str()), kLayerSheet);
 	if (sheet == nullptr)
 	{
@@ -85,13 +146,50 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 		return;
 	}
 	gSDK->SetCurrentLayer(sheet);
-	MCObjectHandle label = gSDK->CreateCustomObject("Drawing Label", WorldPt(0.0, 0.0));
-	if (label == nullptr)
+
+	const std::vector<std::string> names = {"Drawing Label", "Title Block Border", "Data Tag",
+											"North Arrow", "Revision Marker"};
+	std::vector<PrPio> pios;
+	double x = 0.0;
+	for (const std::string& name : names)
 	{
-		probe.fail("CreateCustomObject(Drawing Label) returned nil");
-		return;
+		MCObjectHandle def =
+			gSDK->DefineCustomObject(TXString(name.c_str()), kCustomObjectPrefNever);
+		MCObjectHandle h = gSDK->CreateCustomObject(TXString(name.c_str()), WorldPt(x, 0.0));
+		x += 2000.0;
+		if (h == nullptr)
+		{
+			probe.log("create " + name + ": nil (DefineCustomObject=" + PrYesNo(def != nullptr) +
+					  ")");
+			continue;
+		}
+		Boolean flagValue = false;
+		bool readFlag = gSDK->GetObjectProperty(h, kPrResetBeforeExport, flagValue);
+		PrPio pio;
+		pio.name = name;
+		pio.handle = h;
+		pio.first = gSDK->FirstMemberObj(h);
+		std::string texts = PrTexts(h);
+		probe.log("create " + name + ": ResetBeforeExport=" +
+				  (readFlag ? PrYesNo(flagValue != 0) : std::string("(unread)")) +
+				  " count=" + std::to_string(PrCount(h)) + " texts=" + texts);
+		VWParametricObj obj(h);
+		const size_t count = obj.GetParamsCount();
+		std::string listed;
+		for (size_t i = 0; i < count; ++i)
+		{
+			TXString param = obj.GetParamName(i);
+			std::string value = PrStr(obj.GetParamString(param));
+			if (value.size() >= 2 && !PrIsNumber(value) && texts.find(value) != std::string::npos)
+			{
+				pio.params.push_back(param);
+				listed += " " + PrStr(param) + "=\"" + value + "\"";
+			}
+		}
+		probe.log("  params=" + std::to_string(count) +
+				  " shown-in-text:" + (listed.empty() ? std::string(" (none)") : listed));
+		pios.push_back(pio);
 	}
-	probe.log("create: " + PrTexts(label));
 	if (gSDK->IsCurrentlyBuildingAnUndoEvent())
 	{
 		probe.log("after create: EndUndoEvent=" + PrYesNo(gSDK->EndUndoEvent()));
@@ -114,6 +212,8 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 	off.fUpdateViewports = false;
 	off.fResetPluginObjects = false;
 	off.fRecalculateWorksheets = false;
+	SExportPDFOptions pioOnly = off;
+	pioOnly.fResetPluginObjects = true;
 
 	auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
 	std::filesystem::path root = std::filesystem::temp_directory_path() /
@@ -123,44 +223,86 @@ VW_PROBE("export-pdf-pio-reset", "PDF 書き出しとプラグインオブジェ
 
 	struct PrCase
 	{
+		const char* key;
 		const char* label;
-		bool updatesOff;
+		const SExportPDFOptions* options;
 		bool removed;
-		bool rename;
 	};
 	const std::vector<PrCase> cases = {
-		{"D: updates off, plain", true, false, true},
-		{"D2: updates off, plain (same name again)", true, false, false},
-		{"A: updates on, plain", false, false, true},
-		{"B: updates on, own event removed", false, true, true},
+		{"D", "3 updates off, plain", &off, false},
+		{"P", "only fResetPluginObjects on, plain", &pioOnly, false},
+		{"A", "3 updates on, plain", &on, false},
+		{"B", "3 updates on, own event removed", &on, true},
 	};
-	int index = 0;
+	std::string marker;
 	for (const PrCase& c : cases)
 	{
-		++index;
-		std::string head = std::string("case ") + c.label + ": ";
-		if (c.rename)
+		probe.log(std::string("case ") + c.key + ": " + c.label);
+		int index = 0;
+		for (PrPio& pio : pios)
 		{
-			sheetName = "PR-" + std::to_string(index);
-			GSError renamed = gSDK->SetObjectName(sheet, TXString(sheetName.c_str()));
-			head += "rename sheet to " + sheetName + " = " + std::to_string(renamed) + " ";
+			++index;
+			marker = std::string("MK") + c.key + std::to_string(index);
+			VWParametricObj obj(pio.handle);
+			for (const TXString& param : pio.params)
+			{
+				obj.SetParamString(param, TXString(marker.c_str()));
+			}
 		}
-		probe.log(head + PrTexts(label));
-		probe.log("  SetOptions=" + std::to_string(pdf->SetOptions(c.updatesOff ? off : on)));
+		index = 0;
+		for (PrPio& pio : pios)
+		{
+			++index;
+			probe.log("  before: " +
+					  PrState(pio, std::string("MK") + c.key + std::to_string(index)));
+		}
+		probe.log("  SetOptions=" + std::to_string(pdf->SetOptions(*c.options)));
 		if (c.removed)
 		{
 			gSDK->SetUndoMethod(kUndoSwapObjects);
 			gSDK->NameUndoEvent("VwSdkProbes export");
 		}
-		PrExport(probe, pdf, sheetName,
-				 (root / ("case-" + std::to_string(index) + ".pdf")).string());
-		probe.log("  after export: " + PrTexts(label));
+		PrExport(probe, pdf, sheetName, (root / (std::string("case-") + c.key + ".pdf")).string());
+		index = 0;
+		for (PrPio& pio : pios)
+		{
+			++index;
+			probe.log("  after: " +
+					  PrState(pio, std::string("MK") + c.key + std::to_string(index)));
+		}
 		if (c.removed)
 		{
-			probe.log("  EndAndRemoveUndoEvent=" + PrYesNo(gSDK->EndAndRemoveUndoEvent()) + " " +
-					  PrTexts(label));
+			probe.log("  EndAndRemoveUndoEvent=" + PrYesNo(gSDK->EndAndRemoveUndoEvent()));
+			index = 0;
+			for (PrPio& pio : pios)
+			{
+				++index;
+				probe.log("  after remove: " +
+						  PrState(pio, std::string("MK") + c.key + std::to_string(index)));
+			}
 		}
 		probe.log("  building=" + PrYesNo(gSDK->IsCurrentlyBuildingAnUndoEvent()));
+	}
+
+	// 対照: パラメータを書き換えて ResetObject を呼べば文字が変わるか。
+	probe.log("control: SetParamString then ResetObject");
+	int index = 0;
+	for (PrPio& pio : pios)
+	{
+		++index;
+		marker = "MKR" + std::to_string(index);
+		VWParametricObj obj(pio.handle);
+		for (const TXString& param : pio.params)
+		{
+			obj.SetParamString(param, TXString(marker.c_str()));
+		}
+		probe.log("  before: " + PrState(pio, marker));
+		gSDK->ResetObject(pio.handle);
+		probe.log("  after ResetObject: " + PrState(pio, marker));
+	}
+	if (gSDK->IsCurrentlyBuildingAnUndoEvent())
+	{
+		probe.log("end: EndUndoEvent=" + PrYesNo(gSDK->EndUndoEvent()));
 	}
 	probe.log("end: SetOptions(saved)=" + std::to_string(pdf->SetOptions(saved)));
 }
