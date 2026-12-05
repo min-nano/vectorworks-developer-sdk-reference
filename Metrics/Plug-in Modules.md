@@ -823,3 +823,40 @@ VW 2025（30.8.0 build 841679）/ Windows 11 Pro 10.0.26300（ARM64 の仮想マ
 - それまでの 3 回の起動（pid 4500・6668）で残った複製は 11 個（`VwSdkProbes-<世代>-VwSdkProbesPayload-<群>.vwpayload`。世代は 1〜9）。
 - この間に VW は 4 回落ちた（どれも `0xc0000005`・フォールトのオフセット 0）。落ちたのはどれもプローブが図面を切り替えた・図面を描いた場面で
   （[PDF Export](PDF%20Export.md) の #334 の節）、入れ替えの操作の最中ではない。
+
+### 署名し直さずに展開した本体を mac で読み込んだ実測（VW 2026。#342）
+
+VW 2026（31.6.0(872399)）/ macOS 26.6.2（Apple Silicon の仮想マシン）。2026-12-05。殻は公開ビルド `d911ef67ce5c`
+（殻の ID `e9d935ae1799`。`vw_install` で入れたもの）のまま、本体とカタログだけを次の公開ビルド `37cb23087d05`（殻の ID は同じ）の
+ものへ置き換えた。ブリッジの `vw_run_probe` で走らせた。
+
+手順:
+
+1. `curl -sSL -o … https://github.com/…/releases/download/probes/VwSdkProbes.vwlibrary.zip`。zip に拡張属性は付かなかった（`xattr -l` が空）。
+2. Python の `zipfile` で、Go の `archive/zip` で展開するのと同じ形に展開した（各項目の中身を書き、`external_attr >> 16` のモードだけを
+   `chmod` する。拡張属性は書かない）。本体は `-rwxr-xr-x`、拡張属性なし。
+3. 展開した本体の署名を読んだ（`codesign -dv` / `codesign --verify --strict`）。
+4. `Plug-ins/` のカタログと本体 3 つを、`cp` で置き換えた（署名し直さない）。比べるために、本体を 1 つずつ下の形に変えて走らせた。
+
+展開した本体の署名:
+
+| 本体 | `codesign -dv` | `--verify --strict` |
+| --- | --- | --- |
+| `pr303`（841,312 バイト） | `Signature=adhoc`・`flags=0x2(adhoc)`・`hashes=200+2`・`location=embedded` | 通る |
+| `pr331`（796,560 バイト） | 同上（`hashes=189+2`） | 通る |
+| `pr345`（831,840 バイト） | 同上（`hashes=198+2`） | 通る |
+
+- 比べに見た、それまで入っていた本体（`vw_install` が入れたもの。インストールのスクリプトが `codesign --force --sign -` し直す）は
+  `hashes=50+2` で、ページの大きさが違う署名だった。
+
+走らせた結果:
+
+| 本体の形 | 走らせたプローブ | 結果 |
+| --- | --- | --- |
+| 展開したまま（`pr303`） | `dialog-external` | 走った。ログの見出し `本体: [pr303] main eab0c2f (2026-12-05T02:26:22Z) id=37cb23087d05` |
+| 署名を外した（`codesign --remove-signature`。`pr331`） | `copy-names` | 走らない。「`dlopen が失敗しました: … (missing code signature in <F4C093C0-…> '…/VwSdkProbes-6-VwSdkProbesPayload-pr331.vwpayload')`」 |
+| 展開したまま＋隔離属性 `com.apple.quarantine: 0081;6b137758;curl;`（`pr331`） | `copy-names` | 走った（13.8 秒。見出しは `id=37cb23087d05`） |
+| 展開したまま＋`chmod 644`（`pr331`。隔離属性なし） | `copy-names` | 走った（13.9 秒） |
+
+- 殻の複製（`std::filesystem::copy_file`、`overwrite_existing`）と同じ呼び出しを同じ Mac の小さなプログラムで試すと、複製先にも
+  `com.apple.quarantine` が付いていた。VW の中の複製（`$TMPDIR/VwSdkProbes-<世代>-VwSdkProbesPayload-<群>.vwpayload`）は、走らせた後には残っていなかった。
