@@ -999,6 +999,103 @@ namespace
 		}
 		SxCloseLeftoverUndo(probe, step);
 	}
+
+	// -----------------------------------------------------------------------
+	// 図面（D の節）: 前面でない図面に vs.* が効くか
+
+	struct SxDoc
+	{
+		Sint32 ref = -1;
+		bool active = false;
+		bool memoryOnly = false;
+	};
+
+	std::vector<SxDoc> SxDocs()
+	{
+		std::vector<SxDoc> out;
+		VectorWorks::TVWArray_OpenFileInformation list;
+		gSDK->GetOpenFilesList(list);
+		for (std::size_t i = 0; i < list.GetSize(); ++i)
+		{
+			const VectorWorks::SOpenFileInformation& info = list.GetAt(i);
+			out.push_back(SxDoc{info.fFileRef, info.fIsActive, info.fIsInMemoryOnly});
+		}
+		return out;
+	}
+
+	Sint32 SxActiveRef()
+	{
+		for (const SxDoc& d : SxDocs())
+			if (d.active)
+				return d.ref;
+		return -1;
+	}
+
+	std::string SxDocsText()
+	{
+		std::string s = "[";
+		for (const SxDoc& d : SxDocs())
+			s += " ref=" + std::to_string(static_cast<long>(d.ref)) + (d.active ? "*" : "");
+		return s + " ]";
+	}
+
+	// 前に出ている窓の題（OS の側から見た「前面」）。
+	std::string SxFrontWindows()
+	{
+#if GS_MAC
+		id main = SxSend(SxApp(), "mainWindow");
+		id key = SxSend(SxApp(), "keyWindow");
+		return "main=\"" + (main ? SxNsString(SxSend(main, "title")) : std::string("(無)")) +
+			   "\" key=\"" + (key ? SxNsString(SxSend(key, "title")) : std::string("(無)")) + "\"";
+#else
+		HWND w = ::GetForegroundWindow();
+		wchar_t buf[512] = {};
+		if (w != nullptr)
+			::GetWindowTextW(w, buf, 511);
+		char out[1536] = {};
+		::WideCharToMultiByte(CP_UTF8, 0, buf, -1, out, sizeof(out) - 1, nullptr, nullptr);
+		return std::string("foreground=\"") + out + "\"";
+#endif
+	}
+
+	// 各図面へ切り替えてレイヤの有無を読み、終わったら元の図面へ戻す。
+	std::string SxLayersPerDoc(const std::vector<std::string>& names)
+	{
+		const Sint32 back = SxActiveRef();
+		std::string s;
+		for (const SxDoc& d : SxDocs())
+		{
+			const bool sw = gSDK->SwitchToOpenFile(d.ref);
+			s += " ref=" + std::to_string(static_cast<long>(d.ref)) + (sw ? "" : "(切替=no)") + "{";
+			for (const std::string& n : names)
+				s += " " + n + "=" + SxHas(SxLayerExists(n));
+			s += " }";
+		}
+		gSDK->SwitchToOpenFile(back);
+		return s;
+	}
+
+	// その時点のアクティブな図面へ Python と VectorScript でレイヤを 1 枚ずつ作らせる。
+	void SxMakeLayersHere(vwprobe::Report& probe, IPythonScriptEnginePtr& py,
+						  IVectorScriptEnginePtr& vsEngine, const std::string& tag,
+						  const std::string& pyLayer, const std::string& vsLayer,
+						  const std::string& lookFor)
+	{
+		probe.log(tag + ": 走らせる前 docs=" + SxDocsText() + " " + SxFrontWindows());
+		SxPyResult r;
+		SxRunPython(probe, py, tag + "/py",
+					SxWrapB64("import vs\nvs.Layer('" + pyLayer + "')\nprint('GetObject(" +
+							  lookFor + ")=' + repr(vs.GetObject('" + lookFor + "')))\n"),
+					{}, r);
+		{
+			SxWatchScope watch(probe, tag + "/vs");
+			const VCOMError err = vsEngine->ExecuteScript(TXString(
+				("PROCEDURE P;\nBEGIN\n  Layer('" + vsLayer + "');\nEND;\nRUN(P);\n").c_str()));
+			watch.report("ExecuteScript=" + std::to_string(static_cast<long>(err)));
+		}
+		SxCloseLeftoverUndo(probe, tag + "/vs");
+		probe.log(tag + ": 走らせた後 docs=" + SxDocsText() + " " + SxFrontWindows());
+	}
 } // namespace
 
 VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗はダイアログか・行番号は取れるか")
@@ -1174,6 +1271,50 @@ VW_PROBE("script-errors", "スクリプトの失敗を受け取る", "失敗は�
 	SxCompile(probe, ledger, vsEngine, "V05",
 			  "VectorScript・CompileScript 構文エラー（showDialogs=false）",
 			  "PROCEDURE P;\nBEGIN\n  ThisIsNotAValidCall(;\nEND;\nRUN(P);\n", false);
+
+	// ---- D: 前面でない図面 ------------------------------------------------------
+	// 図面 A（走らせ始めの図面）の裏に新規の図面 B を開き、どちらをアクティブにしたときに
+	// vs.* がどちらの図面へ作るかを読む。B はこの節の中で閉じる（ブリッジは A しか片付けない）。
+	{
+		SxStep s(probe, ledger, "D01", "前面でない図面に vs.* が効くか（図面 2 枚）");
+		if (!s.skip())
+		{
+			const Sint32 refA = SxActiveRef();
+			probe.log("D01: 開く前 docs=" + SxDocsText() + " " + SxFrontWindows());
+			const bool opened = gSDK->OpenDocumentPath(nullptr, false);
+			const Sint32 refB = SxActiveRef();
+			probe.log("D01: 図面 B を開いた OpenDocumentPath=" + SxFlag(opened) +
+					  " A=" + std::to_string(static_cast<long>(refA)) +
+					  " B=" + std::to_string(static_cast<long>(refB)) + " docs=" + SxDocsText() +
+					  " " + SxFrontWindows());
+			if (!opened || refB == refA || refB < 0)
+			{
+				probe.log("D01: 図面 B を開けなかったので、この節は打ち切る");
+			}
+			else
+			{
+				const std::vector<std::string> names = {"sx-d1-py", "sx-d1-vs", "sx-d2-py",
+														"sx-d2-vs"};
+				// 1) A へ切り替えて（B を裏に残して）走らせる。
+				const bool swA = gSDK->SwitchToOpenFile(refA);
+				probe.log("D01a: SwitchToOpenFile(A)=" + SxFlag(swA));
+				SxMakeLayersHere(probe, py, vsEngine, "D01a", "sx-d1-py", "sx-d1-vs", "sx-d1-py");
+				probe.log("D01a: レイヤの有無" + SxLayersPerDoc(names));
+				// 2) B へ切り替えて走らせる。A で作ったレイヤを vs.GetObject で探せるかも見る。
+				const bool swB = gSDK->SwitchToOpenFile(refB);
+				probe.log("D01b: SwitchToOpenFile(B)=" + SxFlag(swB));
+				SxMakeLayersHere(probe, py, vsEngine, "D01b", "sx-d2-py", "sx-d2-vs", "sx-d1-py");
+				probe.log("D01b: レイヤの有無" + SxLayersPerDoc(names));
+				// 3) B を閉じて A へ戻す。
+				const bool swB2 = gSDK->SwitchToOpenFile(refB);
+				const bool closed = gSDK->CloseDocument();
+				const bool swA2 = gSDK->SwitchToOpenFile(refA);
+				probe.log("D01: 片付け SwitchToOpenFile(B)=" + SxFlag(swB2) + " CloseDocument=" +
+						  SxFlag(closed) + " SwitchToOpenFile(A)=" + SxFlag(swA2) +
+						  " docs=" + SxDocsText() + " " + SxFrontWindows());
+			}
+		}
+	}
 
 	// ---- X: 落ちる見込みのあるもの（1 走行で 1 つずつ） -----------------------------
 	SxPy(probe, ledger, py, "X01", "Python・無効なハンドルを vs.* へ（素のまま）",
