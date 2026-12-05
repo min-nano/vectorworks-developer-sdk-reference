@@ -20,7 +20,7 @@ VW 2026 の macOS（Apple Silicon）で確認。手順・ログ・比べた結�
 | ISDK の `OpenPDFDocument(path)` の並びは使えるか | **使えない。** 設定のダイアログ（`AcquireExportPDFSettingsAndLocation`）を先に出していないと `OpenPDFDocument` が `false` を返し、ファイルもできない |
 | 前面でない図面のシートを書き出せるか | **前面にしてからなら書き出せる。** 前面の図面から後ろの図面のシートの名前を渡すと、無い名前と同じく失敗する |
 | 書き終わるのはいつか | **`ClosePDFDocument` から戻った時点。** 戻った直後と 2 秒後でファイルの大きさと更新時刻は変わらなかった |
-| 図面に跡が残るか | **undo の記録と現在のレイヤには残らない。** undo の記録は開かれず、現在のレイヤも書き出す前のまま（ビューポートの更新などで図面の中身が変わったかは、未保存の変更を読めないので測っていない。[Documents](Documents.md)） |
+| 図面に跡が残るか | **【訂正】取り消しの履歴に「画面移動」の段が残る**——現在のレイヤと違うシートを `ExportPDFPages` で書き出すたびに 1 段（同じシートを 2 度でも 2 段）。図面の中身・現在のレイヤは変わらない。**自分の undo イベントで囲んで `EndAndRemoveUndoEvent` で捨てれば段は残らない**（下記「取り消しの履歴」）。#332 では undo の記録が開かれているかしか見ておらず、段が増えたことを見落としていた |
 
 ## 呼び方
 
@@ -52,6 +52,59 @@ pdf->SetOptions(saved);                  // 人の設定を戻す
 - 対象の図面は前面にしておく（`SwitchToOpenFile`）。書き出した後に元の前面へ戻す。
   シートレイヤの名前の列挙は [Layers and Stories](Layers%20and%20Stories.md)、図面の切り替えは
   [Documents](Documents.md)。
+
+## 取り消しの履歴
+
+（[issue #348](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/348)。
+[実測](../Metrics/PDF%20Export.md#取り消しの履歴に積む段)）
+
+- **段を積むのは `ExportPDFPages` で、数は「現在のレイヤと違うシートを渡した回数」。**
+  現在のレイヤがデザインレイヤで S3・S1 を書き出すと 2 段、S2 を 2 度でも 2 段、S3 が現在の
+  ときに S3・S1 なら 1 段、`OpenPDFDocument` → `ClosePDFDocument` だけなら 0 段。
+  書き出しの間も直後も `GetCurrentLayer` は書き出す前のままなのに、**内部では頁ごとに
+  シートへ画面を移していて、その移動が段として残る**。取り消すと現在のレイヤが書き出した
+  シートを逆順にたどり（S1 → S3）、最後に元のレイヤへ戻る。
+- GUI での表示名は「取り消し: 画面移動」（人が GUI で見た。パブリッシュの後にも同じ段が
+  残っていた）。
+- **GUI の「PDF の取り出し」も段を 1 つ残す——表示名は「PDF の取り出し」**（コンピュータの
+  操作で見た）。書き出したのは現在のレイヤのシートで、API なら 0 段になる場面でも残った
+  （GUI の書き出しは、それ自体を 1 つの操作として履歴に積むと見える【推定】）。GUI の
+  ダイアログは現在のレイヤしか取り出せないので、「画面移動」が積まれる場面（現在でないシート）
+  は起きない。**GUI も何も残さないわけではない**ので、GUI に揃えるなら 1 段にまとめる
+  （下記の `kUndoOnlyViewChange`）のも筋が通る。
+- **SDK からは段が増えたことを読み取れない。** 書き出しの前後とも
+  `IsCurrentlyBuildingAnUndoEvent()=no` で、現在のレイヤも変わらない。
+- **`fUpdateViewports` では変わらない**（`false` にしても 2 段）。
+
+### 段を残さずに書き出す
+
+**自分の undo イベントで書き出しを囲み、`EndAndRemoveUndoEvent` で捨てる。** 段は 0 になり、
+PDF はでき、それより前の取り消しの履歴はそのまま残る（書き出しの直前の段が、取り消し
+1 回で戻った）。
+
+```cpp
+gSDK->SetUndoMethod(kUndoSwapObjects);
+gSDK->NameUndoEvent("Export PDF");          // GUI には出ない（捨てるので）
+// OpenPDFDocument → ExportPDFPages ×n → ClosePDFDocument（上の「呼び方」）
+gSDK->EndAndRemoveUndoEvent();
+```
+
+- 囲む前に `IsCurrentlyBuildingAnUndoEvent()` を見る。既に開いているイベント（利用者や
+  別の処理のもの）の中で書き出すなら、それを捨てるわけにはいかない
+  （[Undo](Undo.md)の作法）。
+- **やり直しの履歴は消える。** 利用者が取り消した直後に書き出すと、その「やり直し」は
+  できなくなる。ただしこれは囲み方のせいではなく、**囲まずに書き出しても、自分の
+  イベントを開いて捨てるだけ（書き出さない）でも消える**。やり直しの履歴を残して書き出す
+  手段は見つかっていない。
+- `kUndoOnlyViewChange` で囲んで `EndUndoEvent` で閉じると、段は **1 段にまとまる**
+  （頁の数に依らない）。残してよい・残したいときはこちら。
+
+### 効かない手段
+
+- **環境設定の「ビューの変更を取り消す」（`varUndoViewChanges`）を書き出す間だけ偽にする
+  のは逆効果**——段は 2 から 3 に増えた。`SetProgramVariable(varUndoViewChanges, …)` は値を
+  変える（読み戻せる。戻せば元の値になる）が、**呼んだ後に undo イベントが開いた状態
+  （`IsCurrentlyBuildingAnUndoEvent()=yes`）を残す**ので、それ自体が段になる。
 
 ## 設定（`SExportPDFOptions`）
 
