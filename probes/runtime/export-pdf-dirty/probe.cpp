@@ -110,7 +110,8 @@ namespace
 		{
 			if (pages)
 			{
-				text += " ExportPDFPages=" + std::to_string(pdf->ExportPDFPages(TXString(kDtSheetName)));
+				auto page = pdf->ExportPDFPages(TXString(kDtSheetName));
+				text += " ExportPDFPages=" + std::to_string(page);
 			}
 			text += " ClosePDFDocument=" + std::to_string(pdf->ClosePDFDocument());
 		}
@@ -141,11 +142,11 @@ namespace
 		std::filesystem::remove(DtStatePath(), removed);
 		DtWriteState(1);
 		probe.log("setup: sheet=yes rect=" + DtYesNo(rect != nullptr));
-		probe.log("NEXT: let the bridge save, then run step 1 from the MENU and press Ctrl+S after");
+		probe.log("NEXT: let the bridge save, then run step 1 from the MENU");
 	}
 } // namespace
 
-VW_PROBE("export-pdf-dirty", "PDF 書き出しで保存が必要になる呼び出し", "1 回目はブリッジ・以降はメニュー")
+VW_PROBE("export-pdf-dirty", "PDF 書き出しで保存が必要になる呼び出し", "2 回目からメニュー")
 {
 	if (DtFindLayer(kDtSheetName) == nullptr)
 	{
@@ -159,8 +160,8 @@ VW_PROBE("export-pdf-dirty", "PDF 書き出しで保存が必要になる呼び�
 		probe.log("all steps done (state=" + std::to_string(step) + ")");
 		return;
 	}
-	probe.log("step " + std::to_string(step) + ": building=" +
-			  DtYesNo(gSDK->IsCurrentlyBuildingAnUndoEvent()));
+	std::string building = DtYesNo(gSDK->IsCurrentlyBuildingAnUndoEvent());
+	probe.log("step " + std::to_string(step) + ": building=" + building);
 
 	IExportPDFPtr pdf(IID_ExportPDF);
 	SExportPDFOptions saved;
