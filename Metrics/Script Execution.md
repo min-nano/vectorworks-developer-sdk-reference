@@ -11,7 +11,7 @@
 - VW 2026（Vectorworks Architect 2026）/ macOS / Apple Silicon。2026-12-05。
 - 実機確認プラグイン（VwSdkProbes）のプローブ `script-errors`（PR #351）を、MCP ブリッジの
   `vw_run_probe` で新規の空図面に走らせた（ブリッジの受け付けは OS タイマーの刻みの中）。
-  プローブは役目を終えたので消してある。
+  プローブは Windows で走らせるまで残す（PR #351）。
 - 走らせた回:
 
 | 回 | 本体のビルド ID | プローブの版 | 節 |
