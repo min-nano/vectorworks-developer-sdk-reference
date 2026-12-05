@@ -168,6 +168,9 @@ namespace
 		std::vector<std::string> sheets;
 		// 書き出しを囲む手順（目印の後・取り消しの前に呼ぶ）。
 		std::function<void(const std::function<void()>&)> around;
+		// 真なら、目印を積んだ直後に 1 回取り消してから書き出し、書き出しの後に「やり直し」を
+		// 1 回実行して目印が戻るか（書き出しがやり直しの履歴を消すか）を見る。
+		bool redo = false;
 	};
 } // namespace
 
@@ -223,6 +226,15 @@ VW_PROBE("export-pdf-undo", "PDF 書き出しが積む取り消しの段", "書�
 	bool viewChangesReadable = EuReadUndoViewChanges(originalViewChanges);
 
 	auto plain = [](const std::function<void()>& run) { run(); };
+	auto ownRemoved = [&](const std::function<void()>& run)
+	{
+		gSDK->SetUndoMethod(kUndoSwapObjects);
+		gSDK->NameUndoEvent("VwSdkProbes export");
+		probe.log("  own event opened: " + EuState());
+		run();
+		probe.log("  EndAndRemoveUndoEvent=" + EuYesNo(gSDK->EndAndRemoveUndoEvent()) + " " +
+				  EuState());
+	};
 	std::vector<EuCase> cases = {
 		{"A: design current, [S3,S1]", design, {"VwSdkProbes S3", "VwSdkProbes S1"}, plain},
 		{"B: design current, [S2,S2]", design, {"VwSdkProbes S2", "VwSdkProbes S2"}, plain},
@@ -251,15 +263,7 @@ VW_PROBE("export-pdf-undo", "PDF 書き出しが積む取り消しの段", "書�
 		{"F: own event (kUndoSwapObjects) removed with EndAndRemoveUndoEvent, [S3,S1]",
 		 design,
 		 {"VwSdkProbes S3", "VwSdkProbes S1"},
-		 [&](const std::function<void()>& run)
-		 {
-			 gSDK->SetUndoMethod(kUndoSwapObjects);
-			 gSDK->NameUndoEvent("VwSdkProbes export");
-			 probe.log("  own event opened: " + EuState());
-			 run();
-			 probe.log("  EndAndRemoveUndoEvent=" + EuYesNo(gSDK->EndAndRemoveUndoEvent()) + " " +
-					   EuState());
-		 }},
+		 ownRemoved},
 		{"G: own event (kUndoOnlyViewChange) ended with EndUndoEvent, [S3,S1]",
 		 design,
 		 {"VwSdkProbes S3", "VwSdkProbes S1"},
@@ -271,6 +275,30 @@ VW_PROBE("export-pdf-undo", "PDF 書き出しが積む取り消しの段", "書�
 			 run();
 			 probe.log("  EndUndoEvent=" + EuYesNo(gSDK->EndUndoEvent()) + " " + EuState());
 		 }},
+		{"H: S3 current, [S3,S1]", sheets[2], {"VwSdkProbes S3", "VwSdkProbes S1"}, plain},
+		{"I: fUpdateViewports flipped, [S3,S1]",
+		 design,
+		 {"VwSdkProbes S3", "VwSdkProbes S1"},
+		 [&](const std::function<void()>& run)
+		 {
+			 SExportPDFOptions flipped = options;
+			 flipped.fUpdateViewports = !options.fUpdateViewports;
+			 probe.log("  fUpdateViewports " + EuYesNo(options.fUpdateViewports) + " -> " +
+					   EuYesNo(flipped.fUpdateViewports) +
+					   " SetOptions=" + std::to_string(pdf->SetOptions(flipped)));
+			 run();
+			 probe.log("  SetOptions(back)=" + std::to_string(pdf->SetOptions(options)));
+		 }},
+		{"R1: redo after plain export, [S3,S1]",
+		 design,
+		 {"VwSdkProbes S3", "VwSdkProbes S1"},
+		 plain,
+		 true},
+		{"R2: redo after own event removed, [S3,S1]",
+		 design,
+		 {"VwSdkProbes S3", "VwSdkProbes S1"},
+		 ownRemoved,
+		 true},
 	};
 
 	int index = 0;
@@ -283,8 +311,30 @@ VW_PROBE("export-pdf-undo", "PDF 書き出しが積む取り消しの段", "書�
 		{
 			break;
 		}
+		if (c.redo)
+		{
+			short undone = gSDK->DoMenuName("Undo", 0);
+			probe.log("  undo marker before export: DoMenuName=" + std::to_string(undone) +
+					  " marker=" + EuYesNo(gSDK->GetNamedObject(kEuMarkerName) != nullptr) + " " +
+					  EuState());
+		}
 		std::string path = (root / ("case-" + std::to_string(index) + ".pdf")).string();
 		c.around([&] { EuExport(probe, pdf, path, c.sheets); });
+		if (c.redo)
+		{
+			probe.log("  after export: " + EuState());
+			short redone = gSDK->DoMenuName("Redo", 0);
+			bool back = gSDK->GetNamedObject(kEuMarkerName) != nullptr;
+			probe.log("  redo: DoMenuName=" + std::to_string(redone) + " marker=" + EuYesNo(back) +
+					  " " + EuState());
+			probe.log(std::string("result ") + c.label + ": redo_restored_marker=" + EuYesNo(back));
+			if (back)
+			{
+				int steps = EuCountUndo(probe);
+				probe.log("  cleanup: undo until marker gone: steps=" + std::to_string(steps));
+			}
+			continue;
+		}
 		probe.log("  after export: " + EuState() + " varUndoViewChanges=" +
 				  EuUndoViewChangesText() + " file=" + EuYesNo(std::filesystem::exists(path)));
 		int steps = EuCountUndo(probe);
