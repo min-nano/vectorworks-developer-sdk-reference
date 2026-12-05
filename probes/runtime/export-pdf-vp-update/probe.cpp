@@ -13,6 +13,8 @@
 //	3 回に分けて走らせる（ビューポートの更新は UpdateViewport から戻った後も続くため。
 //	Findings「Viewports」の #215）。
 //	  1 回目: デザインレイヤに箱を置き、シートに隠線消去のビューポートを作って更新する。
+//	          シートにはワークシートの図も置く（デザインレイヤの図形を数える式・自動の再計算は
+//	          切る）。目印を足すと値が古くなり、再計算されたときだけ増える。
 //	          ステータスバーの「更新」が消えるまで待ってから 2 回目を走らせる。
 //	  2 回目: 場合ごとに、デザインレイヤへ目印の箱を足す undo イベントを積み（ビューポートが
 //	          古くなる）、シートを書き出し、目印が消えるまで取り消しを実行する。各時点で
@@ -41,6 +43,9 @@ namespace
 	const char* const kVuDoneName = "VwSdkProbes VU done";
 	const char* const kVuViewportName = "VwSdkProbes VU vp";
 	const char* const kVuMarkerName = "VwSdkProbes VU marker";
+	const char* const kVuWorksheetName = "VwSdkProbes VU ws";
+	// デザインレイヤの図形を数える式。自動の再計算を切るので、再計算されたときだけ値が変わる。
+	const char* const kVuWorksheetFormula = "=COUNT((L='VwSdkProbes VU design'))";
 	// 目印を取り消すまでに実行する取り消しの上限。
 	const int kVuMaxUndo = 6;
 	// 箱の 1 辺（mm）と、目印を置く間隔。
@@ -119,6 +124,28 @@ namespace
 			   " R" + VuNumber(bounds.Right()) + " B" + VuNumber(bounds.Bottom()) + ")";
 	}
 
+	ViewPt VuCell()
+	{
+		ViewPt cell;
+		cell.y = 1;
+		cell.x = 1;
+		return cell;
+	}
+
+	// VuWorksheet はワークシートのセル (1,1) の値を返す（自動の再計算は切ってある）。
+	std::string VuWorksheet()
+	{
+		MCObjectHandle ws = gSDK->GetNamedObject(kVuWorksheetName);
+		if (ws == nullptr)
+		{
+			return "ws=(nil)";
+		}
+		double value = -1.0;
+		gSDK->GetWorksheetCellValue(ws, VuCell(), value);
+		return "ws=" + VuNumber(value) +
+			   " ws.auto=" + VuYesNo(gSDK->GetWorksheetAutoRecalcState(ws));
+	}
+
 	std::string VuState(MCObjectHandle vp)
 	{
 		std::string dirty = "(nil)";
@@ -126,7 +153,8 @@ namespace
 		{
 			dirty = VuYesNo(VWFC::VWObjects::VWViewportObj(vp).IsDirty());
 		}
-		return VuCache(vp) + " dirty=" + dirty + " current=" + VuName(gSDK->GetCurrentLayer()) +
+		return VuCache(vp) + " dirty=" + dirty + " " + VuWorksheet() +
+			   " current=" + VuName(gSDK->GetCurrentLayer()) +
 			   " building=" + VuYesNo(gSDK->IsCurrentlyBuildingAnUndoEvent());
 	}
 
@@ -244,6 +272,22 @@ namespace
 		vpObj.SetRenderType(renderFinalHiddenLine);
 		probe.log("setup: SetObjectName(vp)=" +
 				  std::to_string(gSDK->SetObjectName(vp, kVuViewportName)));
+		MCObjectHandle ws = gSDK->CreateWorksheet(kVuWorksheetName, 1, 1);
+		if (ws == nullptr)
+		{
+			probe.fail("setup: CreateWorksheet returned nil");
+			return;
+		}
+		gSDK->SetWorksheetCellFormula(ws, VuCell(), VuCell(), kVuWorksheetFormula);
+		gSDK->SetWorksheetAutoRecalcState(ws, false);
+		gSDK->RecalculateWorksheet(ws);
+		TXString formula;
+		gSDK->GetWorksheetCellFormula(ws, VuCell(), formula);
+		gSDK->SetCurrentLayer(sheet);
+		WorldPt corner(-150.0, -60.0);
+		MCObjectHandle image = gSDK->CreateWorksheetImage(ws, corner);
+		probe.log("setup: worksheet formula=" + std::string(static_cast<const char*>(formula)) +
+				  " image=" + VuYesNo(image != nullptr) + " " + VuWorksheet());
 		vpObj.SetDirty(true);
 		gSDK->UpdateViewport(vp);
 		probe.log("setup: after UpdateViewport " + VuState(vp));
@@ -280,7 +324,7 @@ VW_PROBE("export-pdf-vp-update", "PDF 書き出しと古いビューポート", 
 	{
 		probe.log("phase 3 (read after returning to VW): " + VuState(vp));
 		probe.log("CHECK: does the viewport on the sheet show the out-of-date border? "
-				  "do the PDFs listed in phase 2 show the marker boxes?");
+				  "do the PDFs listed in phase 2 show the marker boxes and which worksheet value?");
 		return;
 	}
 	probe.log("phase 2 (cases): start " + VuState(vp));
