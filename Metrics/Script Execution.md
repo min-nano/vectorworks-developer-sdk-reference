@@ -19,9 +19,10 @@
 | 1 | `8a08638093e8` | 2399cc5 | P01〜P12・C01〜C03・W01〜W07・A01〜A04・U01〜U03・V01〜V05・X01〜X03（X03 で固まった） |
 | 2 | `ca6922faf5b0` | afe7736 | 1 回目の全部に、各節の前後の `Error Output`・A05・A06・V06 を足した（X03 は足跡簿により飛ばした） |
 | 3 | `9fdbf048ff30` | f2e5c35 | 2 回目に C04・C05 を足し、X03 を外した |
+| 4 | `9107c489f2d9` | 432241c | 3 回目に D01 を足した |
 
 - 重なる節の結果（戻り値・ダイアログの有無・出力・`Error Output`）は回をまたいで同じだった。
-  所要は 3 回目の値。
+  所要は 3 回目の値（4 回目も同じ範囲）。
 - 1 回目は、包みの節の「包みの結果の行」の判定が `RunEx` のロガーだけを見ていたため `無` と出た
   （出力は `Begin` のロガーに `SXRESULT …` として届いていた）。2 回目で両方を見るように直し、`有` になった。
 
@@ -114,6 +115,36 @@
 | U03 | 開かない | `vs.Layer('sx-u3-a')`・`vs.Layer('sx-u3-b')` | **building=yes**・a 有・b 有 | building=no | a 無・b 無 | 同じ |
 
 - 取り消しは `DoMenuName("Undo", 0)`（戻り値 0）。
+
+## 対象の図面（D01）
+
+4 回目。ブリッジが開いた新規の図面を A とし、プローブの中で `OpenDocumentPath(nullptr, false)` で
+新規の図面 B を開いた。どちらの図面にもスクリプトでレイヤを 1 枚ずつ作らせ、各図面へ
+`SwitchToOpenFile` で切り替えて `SxLayerExists`（レイヤの名前の一覧）で有無を読んだ。
+
+- 開く前の `GetOpenFilesList`: `ref=2`・`ref=9`（A。アクティブ）。B を開いた後: `ref=2`・`ref=9`・
+  `ref=10`（B。アクティブ）。`OpenDocumentPath=yes`。
+- スクリプトは包み（Python）で `vs.Layer('<名前>')` の後に `vs.GetObject('sx-d1-py')` を `print`、
+  VectorScript は `ExecuteScript` で `Layer('<名前>')`。
+
+| 手順 | アクティブ | Python が作ったレイヤ | VectorScript が作ったレイヤ | `vs.GetObject('sx-d1-py')` |
+| --- | --- | --- | --- | --- |
+| D01a: `SwitchToOpenFile(A)=yes` の後 | A（`ref=9`） | `sx-d1-py` | `sx-d1-vs` | `FDDC7800` |
+| D01b: `SwitchToOpenFile(B)=yes` の後 | B（`ref=10`） | `sx-d2-py` | `sx-d2-vs` | `0` |
+
+D01b の後のレイヤの有無:
+
+| 図面 | `sx-d1-py` | `sx-d1-vs` | `sx-d2-py` | `sx-d2-vs` |
+| --- | --- | --- | --- | --- |
+| `ref=2` | 無 | 無 | 無 | 無 |
+| `ref=9`（A） | 有 | 有 | 無 | 無 |
+| `ref=10`（B） | 無 | 無 | 有 | 有 |
+
+- どの手順でも、ダイアログは出ず（新しい窓=0）、戻った後の undo の記録は開いていた
+  （`EndUndoEvent=yes` で閉じた）。`Error Output` は更新されなかった。
+- 前後で読んだ `NSApp` の `mainWindow` / `keyWindow` はどれも無かった（`(無)`）。
+- 片付け: `SwitchToOpenFile(B)=yes` → `CloseDocument=no` → `SwitchToOpenFile(A)=yes`。その後の
+  一覧は `ref=2`・`ref=9`（A。アクティブ）で、B は閉じていた。
 
 ## VectorScript（V・X02）
 
