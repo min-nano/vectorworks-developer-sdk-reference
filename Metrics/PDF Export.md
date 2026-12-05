@@ -244,3 +244,72 @@ Flate のストリームを展開した）:
 - この計算機に入っている書体: `~/Library/Fonts/NotoSansJP-Regular.ttf`・
   `~/Library/Fonts/NotoSansJP-VariableFont_wght.ttf`・`/System/Library/Fonts/HelveticaNeue.ttc`。
   `GenShin` を名前に含む書体のファイルは無い（Spotlight で探した）。
+
+## 取り消しの履歴に積む段
+
+[issue #348](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/348) の調査。
+
+### 環境と手順
+
+- VW 2026 / macOS / Apple Silicon。2026-12-05。プローブ `export-pdf-undo`（PR #349）を
+  MCP ブリッジの `vw_run_probe` で新規の空図面に走らせた（3 回。本体のビルド ID
+  `c0102a320223`（A〜G）・`a46f238cb0e0`（A〜I・R1・R2）・`ed7c343bf415`（全部）。
+  重なる場合の結果は 3 回とも同じ）。プローブは役目を終えたので消してある。
+- 図面: デザインレイヤ「レイヤ-1」に、`CreateLayer` でシートレイヤ `VwSdkProbes S1`〜`S3` を足した。
+  書き出しの設定は `fOpenInViewer=false`・`eWholeAreaAsOnePage`。
+- 1 つの場合の並び:
+  1. `SetCurrentLayer(<場合の現在のレイヤ>)`。
+  2. **目印**: `SetUndoMethod(kUndoSwapObjects)` → `NameUndoEvent` → `CreateLocus` に名前を付け
+     → `AddAfterSwapObject` → `EndUndoEvent`。
+  3. 書き出し: `OpenPDFDocument` → `ExportPDFPages(<名前>)` ×n → `ClosePDFDocument`
+     （場合によって下表の手順で囲む）。各呼び出しの後に現在のレイヤと
+     `IsCurrentlyBuildingAnUndoEvent()` を記録。
+  4. `DoMenuName("Undo", 0)` を目印（`GetNamedObject`）が消えるまで繰り返す。
+     **段の数 = 目印が消えた回 − 1。**
+- R の場合は 2 の直後に `DoMenuName("Undo", 0)` を 1 回実行して目印を消し、3 の後に
+  `DoMenuName("Redo", 0)` を 1 回実行して目印が戻るかを見た。
+
+### 結果
+
+| 場合 | 現在のレイヤ | 書き出したシート | 囲む手順 | 段 | 取り消しのたびの現在のレイヤ |
+| --- | --- | --- | --- | --- | --- |
+| A | レイヤ-1 | S3, S1 | なし | 2 | S1 → S3 → レイヤ-1（目印が消える） |
+| B | レイヤ-1 | S2, S2 | なし | 2 | S2 → S2 → レイヤ-1 |
+| C | レイヤ-1 | （開いて閉じるだけ） | なし | 0 | レイヤ-1 |
+| D | S1 | S1 | なし | 0 | レイヤ-1 |
+| H | S3 | S3, S1 | なし | 1 | S1 → レイヤ-1 |
+| I | レイヤ-1 | S3, S1 | `fUpdateViewports` を `true` → `false`（`SetOptions=0`） | 2 | S1 → S3 → レイヤ-1 |
+| E | レイヤ-1 | S3, S1 | `SetProgramVariable(varUndoViewChanges, false)`、書き出した後に元の値（`true`）へ | 3 | レイヤ-1 → S1 → レイヤ-1 → レイヤ-1 |
+| F | レイヤ-1 | S3, S1 | `SetUndoMethod(kUndoSwapObjects)` ＋ `NameUndoEvent` で開き、`EndAndRemoveUndoEvent` | 0 | レイヤ-1 |
+| G | レイヤ-1 | S3, S1 | `SetUndoMethod(kUndoOnlyViewChange)` ＋ `NameUndoEvent` で開き、`EndUndoEvent` | 1 | レイヤ-1 → レイヤ-1 |
+
+- どの場合も、各呼び出しの戻り値は 0、PDF はできた（`file=yes`）、書き出しの間と直後の
+  現在のレイヤは書き出す前のまま、レイヤの数は 4 のまま。
+- A〜D・H・I では、書き出しの前後とも `IsCurrentlyBuildingAnUndoEvent()=no`。
+- E: `SetProgramVariable(varUndoViewChanges, false)=yes`、読み戻すと `false`。その直後
+  （`OpenPDFDocument` の後）に `building=yes`、`ExportPDFPages` の後に `no`。元の値に戻した
+  `SetProgramVariable=yes`・読み戻すと `true`、その後に再び `building=yes`。
+- F・G: 開いてから閉じるまで `building=yes`、`EndAndRemoveUndoEvent=yes` / `EndUndoEvent=yes`
+  の後に `no`。
+- 走らせた前後の `varUndoViewChanges` は `true`（環境設定の既定のまま）。
+
+やり直し（目印を取り消した後、間に何かをしてから `DoMenuName("Redo", 0)` を 1 回）:
+
+| 場合 | 間にしたこと | 目印が戻ったか |
+| --- | --- | --- |
+| R0 | 何もしない | 戻った |
+| R3 | `SetUndoMethod(kUndoSwapObjects)` ＋ `NameUndoEvent` → `EndAndRemoveUndoEvent`（書き出さない） | 戻らない |
+| R1 | 書き出し（S3, S1。囲まない） | 戻らない |
+| R2 | F と同じ囲み方で書き出し（S3, S1） | 戻らない |
+
+- `DoMenuName("Redo", 0)` の戻り値はどれも 0。
+
+### 取り消しの表示名（人が GUI で見たもの）
+
+issue #348 の背景にある、CLI プラグインの実機確認（mac・VW 2026。
+[PR #155 のコメント](https://github.com/min-nano/vectorworks-plugin-command-line-interface/pull/155#issuecomment-7432230775)）:
+
+- 前面の図面（現在のレイヤ `S-A`）で `S-C`・`S-B` を書き出した直後に GUI の「取り消し」を実行
+  すると、1 回目は「取り消し: 画面移動」で現在のレイヤが `S-B`、2 回目も「画面移動」で `S-C`。
+  図面の中身は変わらず、「やり直し」2 回で元に戻った。
+- 別の図面でも、GUI のパブリッシュの後に「画面移動」の段が残っていた。
