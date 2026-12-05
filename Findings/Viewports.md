@@ -127,6 +127,8 @@ VW 2026 Update 6・Windows で実測（[#248](https://github.com/min-nano/vector
   他の種類の図形・`CreateExtrude` 系の直呼びで同じかは測っていない。
 - この VM では断面を作った後に描画のスレッド（`d3d10warp.dll`）で落ちることがあった——VM の描画の
   側の問題【推定】（[#270](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/270)）。
+  **VM の GPU を有効にした後は、同じプローブを 2 回（中身なし・あり）回して断面を手で更新しても
+  落ちなかった**。映る・映らないの結果は上と同じ（#356）。
 
 ### SDK で作った断面ビューポートの注釈でレベル基準線に高さを出す（#147 → #151 で訂正）
 
