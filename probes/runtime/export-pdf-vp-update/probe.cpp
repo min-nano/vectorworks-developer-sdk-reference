@@ -21,6 +21,14 @@
 //	          ビューポートのキャッシュ群（kViewportGroupCache）の件数と外接を記録する。目印の箱は
 //	          場合ごとに右へずらして置くので、外接の右端でどの目印まで描かれているかが分かる。
 //	  3 回目: VW へ戻った後のキャッシュ群と IsDirty を読むだけ。
+//	  4〜7 回目: 書き出しで図面が「保存が必要」になるかを見る（SDK に読む口が無いので、
+//	          ウインドウの編集済みの印を目で見る）。ブリッジは走らせた後に図面を保存するので、
+//	          保存してほしくない回（5・7）はメニューから走らせる。
+//	          4（ブリッジ）: 目印を 1 つ足してビューポートを古くする → ブリッジが保存。
+//	          5（メニュー）: 更新の設定を真にし、自分のイベントで囲んで捨てる書き出し → 印を見る。
+//	          6（ブリッジ）: 読む → ブリッジが保存。
+//	          7（メニュー）: 5 と同じ書き出し（ビューポートは新しい）→ 印を見る。
+//	          どの回かは一時フォルダのファイルで覚える（図面を変えないため）。
 //	IsDirty は undo イベントが閉じると yes に戻る（#245）ので、更新されたかの判定には使わない。
 //
 
@@ -30,6 +38,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <vector>
@@ -308,6 +317,100 @@ namespace
 				  "then run this probe again");
 	}
 
+	// 4 回目以降の段は図面を変えずに覚えるため、一時フォルダのファイルに書く
+	// （レイヤを作ると、それ自体が図面の変更になり「保存が必要か」を測れない）。
+	std::filesystem::path VuStatePath()
+	{
+		return std::filesystem::temp_directory_path() / "VwSdkProbes-export-pdf-vp-update.state";
+	}
+
+	int VuReadState()
+	{
+		std::ifstream in(VuStatePath());
+		int state = 0;
+		if (in >> state)
+		{
+			return state;
+		}
+		return 0;
+	}
+
+	void VuWriteState(int state)
+	{
+		std::ofstream out(VuStatePath(), std::ios::trunc);
+		out << state;
+	}
+
+	// VuExportRemoved は更新の設定を真にし、自分のイベント（kUndoSwapObjects）で囲んで
+	// EndAndRemoveUndoEvent で捨てる書き出しを 1 回する（CLI プラグインの export_pdf と同じ）。
+	void VuExportRemoved(vwprobe::Report& probe, MCObjectHandle vp, const std::string& name)
+	{
+		IExportPDFPtr pdf(IID_ExportPDF);
+		SExportPDFOptions saved;
+		if (!pdf || pdf->GetOptions(saved) != kVCOMError_NoError)
+		{
+			probe.fail("IExportPDF::GetOptions failed");
+			return;
+		}
+		SExportPDFOptions on = saved;
+		on.fOpenInViewer = false;
+		on.fExportRangeKind = SExportPDFOptions::eWholeAreaAsOnePage;
+		on.fUpdateViewports = true;
+		on.fResetPluginObjects = true;
+		on.fRecalculateWorksheets = true;
+		probe.log("  SetOptions=" + std::to_string(pdf->SetOptions(on)));
+		std::filesystem::path root =
+			std::filesystem::temp_directory_path() / "VwSdkProbes-export-pdf-vp-update";
+		std::error_code made;
+		std::filesystem::create_directories(root, made);
+		std::string path = (root / name).string();
+		probe.log("  before: " + VuState(vp));
+		gSDK->SetUndoMethod(kUndoSwapObjects);
+		gSDK->NameUndoEvent("VwSdkProbes export");
+		VuExport(probe, pdf, vp, path);
+		probe.log("  EndAndRemoveUndoEvent=" + VuYesNo(gSDK->EndAndRemoveUndoEvent()) + " " +
+				  VuState(vp) + " file=" + path);
+		probe.log("  SetOptions(saved)=" + std::to_string(pdf->SetOptions(saved)));
+	}
+
+	// VuLaterPhase は 3 回目以降（「done」のレイヤがある図面）を受け持つ。
+	void VuLaterPhase(vwprobe::Report& probe, MCObjectHandle vp)
+	{
+		int state = VuReadState();
+		switch (state)
+		{
+		case 0:
+			probe.log("phase 3 (read after returning to VW): " + VuState(vp));
+			probe.log("NEXT: run again from the bridge (phase 4 makes the viewport out of date; "
+					  "the bridge then saves the drawing)");
+			break;
+		case 1:
+			probe.log("phase 4 (make the viewport out of date, then save): " + VuState(vp));
+			VuPlaceMarker(probe, vp, kVuMarkerStep * 6, 1);
+			probe.log("NEXT: let the bridge save, then run phase 5 from the MENU (no save after)");
+			break;
+		case 2:
+			probe.log("phase 5 (export with the event removed, viewport out of date):");
+			VuExportRemoved(probe, vp, "phase-5.pdf");
+			probe.log("CHECK: does the document window show the edited mark now? "
+					  "then run phase 6 from the bridge");
+			break;
+		case 3:
+			probe.log("phase 6 (read, then the bridge saves): " + VuState(vp));
+			probe.log("NEXT: run phase 7 from the MENU (no save after)");
+			break;
+		case 4:
+			probe.log("phase 7 (export with the event removed, viewport up to date):");
+			VuExportRemoved(probe, vp, "phase-7.pdf");
+			probe.log("CHECK: does the document window show the edited mark now?");
+			break;
+		default:
+			probe.log("phase 8+ (read only): " + VuState(vp));
+			return;
+		}
+		VuWriteState(state + 1);
+	}
+
 	struct VuCase
 	{
 		const char* label;
@@ -326,15 +429,15 @@ VW_PROBE("export-pdf-vp-update", "PDF 書き出しと古いビューポート", 
 	if (design == nullptr || sheet == nullptr)
 	{
 		probe.log("phase 1 (setup)");
+		std::error_code removed;
+		std::filesystem::remove(VuStatePath(), removed);
 		VuSetup(probe);
 		return;
 	}
 	MCObjectHandle vp = gSDK->GetNamedObject(kVuViewportName);
 	if (VuFindLayer(kVuDoneName) != nullptr)
 	{
-		probe.log("phase 3 (read after returning to VW): " + VuState(vp));
-		probe.log("CHECK: does the viewport on the sheet show the out-of-date border? "
-				  "do the PDFs listed in phase 2 show the marker boxes and which worksheet value?");
+		VuLaterPhase(probe, vp);
 		return;
 	}
 	probe.log("phase 2 (cases): start " + VuState(vp));
