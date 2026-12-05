@@ -480,3 +480,51 @@ GUI で「取り消し」を 1 回実行すると出た（見え方の確認）�
 
 - ラベルの文字は作った直後から最後まで `名称未設定 3`・`縮尺: 1:1`・`1` で、シートの名前を
   変えても、どの書き出し（D・D2・A・B）の後でも変わらなかった。
+
+**4〜7 回目（本体 `a3ac44278bb5` → `89f18c94139b` → `ea8c75b12387` → `4f7f0b098792`。
+2026-12-05。VW 2026・macOS。ブリッジの `vw_run_probe` で毎回新規の空図面）**: 作る前に
+`DefineCustomObject(<名前>, kCustomObjectPrefNever)` を呼び、シート `PR-1` に Drawing Label・
+Title Block Border・Data Tag・North Arrow・Revision Marker を、シート `PR-2` に Drawing Label を
+作った（7 回目の形。4 回目は `PR-2` 無し）。どれもダイアログは出なかった。
+
+- 場合ごとに、Drawing Label の `Title` `Drawing` `Num Config` など文字に出る・題名や番号の
+  パラメータと Revision Marker の `Revision` を `VWParametricObj::SetParamString` で
+  `MK<場合><番号>` に書き換え（リセットはしない）、Title Block Border の `Grid Number Order` を
+  反転し、`PR-1` を書き出した。書き出しの前後で、中の文字（入れ子まで `GetTextChars`）・
+  `FirstMemberObj` のハンドル・直下の図形の数を読んだ。
+- 最後に対照として、同じ書き換えの後に `ResetObject` を呼んだ。
+- 4 回目は文字に出る値の拾い方が狭く（数字を除いた）、どのパラメータも選ばれなかった。
+  5 回目から上の拾い方。6 回目に `PR-2` を、7 回目に E・Q を足した。
+
+作った直後（7 回目）:
+
+| もの | `kObjXPropResetBeforeExport` | 直下の数 | 中の文字 | パラメータの数 |
+| --- | --- | --- | --- | --- |
+| Drawing Label（`PR-1`） | yes | 6 | ` `・`縮尺: 1:1`・`1` | 39 |
+| Title Block Border | yes | 21 | `1 2 3 3 2 1 A B B A` | 91 |
+| Data Tag（何も指していない） | yes | 5 | （無し） | 62 |
+| North Arrow | no | 2 | （無し） | 7 |
+| Revision Marker | no | 3 | `1` | 5 |
+| Drawing Label（`PR-2`） | yes | 6 | ` `・`縮尺: 1:1`・`1` | 39 |
+
+7 回目の書き出しの後（`MK` は書き換えた値が文字に出たか、数は直下の図形の数。前はどの場合も
+上の表の数。Drawing Label（`PR-1`）だけは前の場合で作り直された後の数 5 から）:
+
+| 場合 | 3 つの更新 | 囲み方 | DL（`PR-1`） | 図枠 | データタグ | 北矢印 | 改訂 | DL（`PR-2`） |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D | 偽 | 囲まない | 変わらず・6 | 21 | 5 | 2 | 3・`1` | 6 |
+| E | 偽 | 自分のイベント・捨てる | 変わらず・6 | 21 | 5 | 2 | 3・`1` | 6 |
+| P | `fResetPluginObjects` だけ真 | 囲まない | **`MKP1`**・5 | 21 | 5 | 2 | 3・`1` | 6 |
+| Q | `fResetPluginObjects` だけ真 | 自分のイベント・捨てる | **`MKQ1`**・**9** | **40** | **8** | 2 | 3・`1` | 6 |
+| A | 真 | 囲まない | **`MKA1`**・5 | 21 | 5 | 2 | 3・`1` | 6 |
+| B | 真 | 自分のイベント・捨てる | **`MKB1`**・**9** | **40** | **8** | 2 | 3・`1` | 6 |
+| 対照 `ResetObject` | — | （開いたイベントの中） | `MKR1`・9 | 40 | 8 | 3（ハンドル変わる） | `MKR5`・5 | `MKR6`・10 |
+
+- Q・B の数は書き出しの直後（イベントを閉じる前）。`EndAndRemoveUndoEvent=yes` の後は
+  DL 5・図枠 21・データタグ 5 に戻り、DL の文字は `MKQ1` / `MKB1` のまま。
+- P・A・Q・B で DL（`PR-1`）の `FirstMemberObj` のハンドルが変わった。D・E では変わらない。
+  図枠・データタグのハンドルはどの場合も（`ResetObject` でも）変わらなかった。
+- 図枠の文字は `Grid Number Order` を反転しても、`ResetObject` の後も同じ並びだった。
+- 書き出しの戻り値はどれも 0、PDF は 6.1〜6.5 KB。
+- 4・5・6 回目も、それぞれにある場合で同じ結果（4 回目は文字の代わりにハンドルと数で、
+  P・A・B で DL のハンドルが変わり、B の直後に DL 11・図枠 40・データタグ 8）。

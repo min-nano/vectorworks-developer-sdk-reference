@@ -21,7 +21,7 @@ VW 2026 の macOS（Apple Silicon）で確認。手順・ログ・比べた結�
 | 前面でない図面のシートを書き出せるか | **前面にしてからなら書き出せる。** 前面の図面から後ろの図面のシートの名前を渡すと、無い名前と同じく失敗する |
 | 書き終わるのはいつか | **`ClosePDFDocument` から戻った時点。** 戻った直後と 2 秒後でファイルの大きさと更新時刻は変わらなかった |
 | 図面に跡が残るか | **【訂正】取り消しの履歴に「画面移動」の段が残る**——現在のレイヤと違うシートを `ExportPDFPages` で書き出すたびに 1 段（同じシートを 2 度でも 2 段）。図面の中身・現在のレイヤは変わらない。**自分の undo イベントで囲んで `EndAndRemoveUndoEvent` で捨てれば段は残らない**（下記「取り消しの履歴」）。#332 では undo の記録が開かれているかしか見ておらず、段が増えたことを見落としていた |
-| 図面の中身を変えるか | **変える。** 更新の設定（`fUpdateViewports` / `fRecalculateWorksheets`）が真（既定）なら、`ExportPDFPages` が古いビューポートを描き直し、ワークシートを再計算する。**この変更は取り消しの段にならず、取り消しでも戻らない**。GUI の「PDF の取り出し」も同じ。偽にすれば変えないが、PDF には古いままの絵・値が出る（下記「図面の中身の更新」） |
+| 図面の中身を変えるか | **変える。** 更新の設定（`fUpdateViewports` / `fRecalculateWorksheets`）が真（既定）なら、`ExportPDFPages` が古いビューポートを描き直し、ワークシートを再計算する。**この変更は取り消しの段にならず、取り消しでも戻らない**。GUI の「PDF の取り出し」も同じ。`fResetPluginObjects` が真なら、書き出すシートの上の「書き出し前にリセットする」プラグインオブジェクト（図面ラベル・図枠・データタグ）も作り直す。偽にすれば変えないが、PDF には古いままの絵・値が出る（下記「図面の中身の更新」） |
 
 ## 呼び方
 
@@ -137,14 +137,23 @@ gSDK->EndAndRemoveUndoEvent();
   **ビューポートが古くなくても付いた**ので、更新のせいではなく、この書き出し方そのもので
   付く（どの呼び出しで付くかまでは切り分けていない）。SDK にはこの状態を読む関数が無い
   （`MarkCurrentDocChanged` で付けることだけできる）ので、目で見た。
-- **プラグインオブジェクト（`fResetPluginObjects`）で図面が変わるかは見分けられていない。**
-  `kObjXPropResetBeforeExport`（MiniCadHookIntf.h:320）が `yes` のもの（Data Tag・Drawing Label・
-  Title Block Border）を置いて書き出しても、中身が変わったと言える手掛かりは取れなかった。
-  Drawing Label の中身は、設定を偽にしても書き出しのたびに作り直された（中の図形のハンドルが
-  変わった。文字は変わらない）。
-  - **`CreateCustomObject` で既定のプラグインオブジェクトを作ると、その図面で種類ごとに初めての
-    ときに「オブジェクトの設定」のダイアログが出る**（`ResetObject` でも出る）。ブリッジからは
-    戻らない。`Callout` はそのダイアログの後に Vectorworks ごと落ちた。
+- **`fResetPluginObjects` が真なら、`ExportPDFPages` は書き出すシートの上の
+  「書き出し前にリセットする」プラグインオブジェクトを作り直す**
+  （[実測](../Metrics/PDF%20Export.md#プラグインオブジェクトfresetpluginobjects)）。
+  - 対象は `kObjXPropResetBeforeExport`（MiniCadHookIntf.h:320）が `yes` のもの
+    （Drawing Label・Title Block Border・Data Tag）。`no` のもの（North Arrow・Revision Marker）は
+    作り直さない。**書き出さないシートの上のものも作り直さない。**
+  - パラメータをリセットせずに書き換えて（`VWParametricObj::SetParamString`）書き出すと、
+    Drawing Label の文字が新しい値になった。3 つの更新のうち `fResetPluginObjects` だけを
+    真にしても同じで、3 つとも偽なら変わらない。
+  - **ビューポートと同じく取り消しでは戻らない**——自分のイベントで囲んで
+    `EndAndRemoveUndoEvent` で捨てても、作り直した後の中身のまま。
+  - 言い換えると、**`ResetObject` を呼ばずに書き換えたまま放ってあるパラメータは、書き出しで
+    図面に反映される**。利用者の変更を消すものではない（パラメータの値どおりに描き直すだけ）。
+- **既定のプラグインオブジェクトを `CreateCustomObject` で作るなら、先に
+  `DefineCustomObject(<名前>, kCustomObjectPrefNever)` を呼ぶ。** 呼ばないと、その図面で
+  種類ごとに初めてのときに「オブジェクトの設定」のダイアログが出て、ブリッジからは戻らない
+  （`ResetObject` でも出た）。`Callout` はそのダイアログの後に Vectorworks ごと落ちた。
 
 ### 書き出し方を決める
 
@@ -203,7 +212,6 @@ gSDK->EndAndRemoveUndoEvent();
 
 ## 未確認のまま残っているもの
 
-- **`fResetPluginObjects` がプラグインオブジェクトを変えるか**（上記「図面の中身の更新」）。
 - **編集済みの印がどの呼び出しで付くか**（`SetOptions`・undo イベントを開いて捨てること・
   書き出しのどれか）。
 - **Windows で同じに振る舞うか**（[issue #334](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/334)）。
