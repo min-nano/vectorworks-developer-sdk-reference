@@ -1,0 +1,174 @@
+# スクリプトの実行 — 計測記録
+
+結論は [Findings「Script Execution」](../Findings/Script%20Execution.md)。
+
+> ここには計測の手順と結果だけを置く。結論・解釈は Findings にある。
+
+[issue #350](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/350) の調査。
+
+## 測った環境
+
+- VW 2026（Vectorworks Architect 2026）/ macOS / Apple Silicon。2026-12-05。
+- 実機確認プラグイン（VwSdkProbes）のプローブ `script-errors`（PR #351）を、MCP ブリッジの
+  `vw_run_probe` で新規の空図面に走らせた（ブリッジの受け付けは OS タイマーの刻みの中）。
+  プローブは役目を終えたので消してある。
+- 走らせた回:
+
+| 回 | 本体のビルド ID | プローブの版 | 節 |
+| --- | --- | --- | --- |
+| 1 | `8a08638093e8` | 2399cc5 | P01〜P12・C01〜C03・W01〜W07・A01〜A04・U01〜U03・V01〜V05・X01〜X03（X03 で固まった） |
+| 2 | `ca6922faf5b0` | afe7736 | 1 回目の全部に、各節の前後の `Error Output`・A05・A06・V06 を足した（X03 は足跡簿により飛ばした） |
+| 3 | `9fdbf048ff30` | f2e5c35 | 2 回目に C04・C05 を足し、X03 を外した |
+
+- 重なる節の結果（戻り値・ダイアログの有無・出力・`Error Output`）は回をまたいで同じだった。
+  所要は 3 回目の値。
+- 1 回目は、包みの節の「包みの結果の行」の判定が `RunEx` のロガーだけを見ていたため `無` と出た
+  （出力は `Begin` のロガーに `SXRESULT …` として届いていた）。2 回目で両方を見るように直し、`有` になった。
+
+## プローブの手順
+
+- エンジンは `IPythonScriptEnginePtr(IID_PythonScriptEngine)` と
+  `IVectorScriptEnginePtr(IID_VectorScriptEngine)`。どちらも取れた。
+- Python の 1 回: `ScriptContext_Begin(src, &beginLogger)` → （A の節だけ）
+  `ScriptContext_AddVariable` / `AddVariableDef` → `ScriptContext_RunEx(&runLogger)`。2 つのロガー
+  （`IPythonLogger`）を分け、`LogStdOut` / `LogStdErr` の呼ばれた回数・バイト数・中身を記録した。
+- VectorScript の 1 回: `ExecuteScript(src)`。`CompileScript(src, showDialogs, ok, &line, &text)`。
+- 各呼び出しの間だけ**見張り**のタイマー（共通モードの `CFRunLoopTimer`、100 ms ごと）を仕掛け、
+  新しい窓の題・部品・文字を記録し、出てから約 1 秒後に「OK」を押した。
+- 戻った後に `IsCurrentlyBuildingAnUndoEvent()` を読み、開いていれば `EndUndoEvent()` で閉じた。
+- 2 回目から、各節の前後で `IApplicationFolders::GetUserFolder` → `GetFullPath` ＋ `Error Output` の
+  更新時刻と中身を読み、変わっていれば中身を記録した。場所は
+  `/Users/<user>/Library/Application Support/Vectorworks/2026/Error Output`。
+- 包み（W・A04・U）は [Findings](../Findings/Script%20Execution.md#呼び方-包んで走らせる) の形
+  （結果の行の頭は `SXRESULT `）。
+
+## Python（P）
+
+| 節 | ソース | 所要 | Begin のロガー | `Error Output` |
+| --- | --- | --- | --- | --- |
+| P01 | `print('hello')`・`vs.Rect(0,0,10,10)`・`print(vs.NumObj(vs.ActLayer()))` | 22 ms | stdout `hello\n1\n` | 変わらない |
+| P02 | 3 行目 `y = x / 0` | 13 ms | stdout `before\n`・stderr `Traceback … File "<string>", line 3, in <module>\nZeroDivisionError: division by zero` | 変わらない |
+| P03 | 2 行目 `undefined_name_sx` | 12 ms | stderr `… line 2 … NameError: name 'undefined_name_sx' is not defined` | 変わらない |
+| P04 | 2 行目 `def f(:` | 15 ms | stderr `File "<string>", line 2 … SyntaxError: invalid syntax`（stdout なし） | 変わらない |
+| P05 | `if True:` の次に字下げの無い行 | 15 ms | stderr `… line 2 … IndentationError: expected an indented block` | 変わらない |
+| P06 | `vs.Rect('a','b','c','d')` の後に `print('after')` | 17 ms | stdout `after\n`（stderr なし） | `Error: The object described has zero size. It cannot be created.` |
+| P07 | `vs.Rect(0)` の後に `print('after')` | 18 ms | stdout `after\n`・stderr `File "<string>", line 2, in <module>\n  File "<string>", line 1, in <module>\n`（×2。例外名なし） | `Error: Invalid number of parameters to the callback function. : index = 1 name=p1`・同 `index = 2 name=p2` |
+| P08 | `print('日本語の出力 ✓')`・`print('a','b',sep='\|',end='!\n')` | 12 ms | stdout `日本語の出力 ✓\na\|b!\n`（呼ばれた 6 回・28 バイト） | 変わらない |
+| P09 | 100 文字 × 20,000 行の `print` | 24 ms | stdout 呼ばれた 40,000 回・2,000,000 バイト。stderr `elapsed=0.011` | 変わらない |
+| P10 | `import json`・`sx_state_global = 42`・`sys.sx_state_attr = 'kept'` | 18 ms | stdout `set\n` | 変わらない |
+| P11 | P10 の後に読む | 13 ms | `global=None`・`json in sys.modules=False`・`sys attr='kept'`・`__name__='__main__'` | 変わらない |
+| P12 | `vs.AlrtDialog('sx: probe alert')` の前後に `print` | 1,253 ms | stdout `before\nafter\n` | 変わらない |
+
+- どの節も `ScriptContext_Begin=0`・`RunEx=0`。**`RunEx` のロガーはどの節でも呼ばれた回数 0。**
+- P12 だけ窓が出た: 題 `""`・`NNADialogWindow`・文字 `sx: probe alert`・ボタン「OK」。出てから
+  約 570 ms で見張りが見つけ、約 1.6 秒で押すと戻った（見張りの刻み 8〜11 回）。ほかの節は窓 0。
+- 戻った後の undo の記録: P01・P07 は**開いている**（`EndUndoEvent=yes`）、ほかは閉じている。
+
+## CompileScript（C）
+
+| 節 | エンジン | ソース | `showDialogs` | 窓 | `ok` | 行 | `outErrorText` | `Error Output` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C01 | Python | `print('ok')` | false | 0 | yes | -2 | 空 | 変わらない |
+| C02 | Python | 2 行目 `def f(:` | false | 0 | no | -2 | 空 | **空に書き換わった** |
+| C03 | VectorScript | 3 行目 `ThisIsNotAValidCall(;` | true | 1（「スクリプトエラー」） | no | -2 | 空 | 下記の構文エラーの形 |
+| C04 | VectorScript | 成功（`Rect`） | **false** | **1**（「コンパイルに成功しました。」） | yes | -2 | 空 | 変わらない |
+| C05 | VectorScript | 成功（`Rect`） | true | 1（同じ） | yes | -2 | 空 | 変わらない |
+| V05 | VectorScript | 3 行目 `ThisIsNotAValidCall(;` | **false** | **0** | no | -2 | 空 | 下記の構文エラーの形 |
+
+- 「コンパイルに成功しました。」の窓: 題 `""`・`NNADialogWindow`・ボタン「OK」だけ。出てから
+  約 100 ms で見つかり、押すと戻った（所要 1,150〜1,245 ms）。
+
+## 包み（W）
+
+| 節 | 利用者のソース | 所要 | `SXRESULT` の中身（要点） |
+| --- | --- | --- | --- |
+| W01 | P01 と同じ | 26 ms | `status: ok`・`stdout: "hello\n3\n"` |
+| W02 | 2 行目 `def f(:` | 23 ms | `status: syntax`・`type: SyntaxError`・`line: 2`・`offset: 7`・`message: invalid syntax`・`text: "def f(:\n"` |
+| W03 | 関数 `g` の中（2 行目）で 0 除算、4 行目で呼ぶ | 21 ms | `status: error`・`type: ZeroDivisionError`・`line: 2`・traceback に `File "<script>", line 4` と `line 2, in g` |
+| W04 | `vs.Rect('a','b','c','d')` | 21 ms | `status: ok`（`Error Output` は P06 と同じ文） |
+| W05 | `print('before')`・`sys.exit(3)` | 22 ms | `status: exit`・`code: "3"`・`stdout: "before\n"` |
+| W06 | `名前 = '日本語'`・`print(名前 + ' ✓')`・`raise ValueError('理由: ' + 名前)` | 23 ms | `status: error`・`type: ValueError`・`message: 理由: 日本語`・`line: 3`・`stdout: "日本語 ✓\n"` |
+| W07 | `x = 0` と `x += 1  # padding …` の行を並べたもの（1,048,632 バイト。包みは 1,399,310 バイト） | 79 ms | `status: ok`・`stdout: "lines 15888\n"` |
+
+- どの節も窓 0。`SXRESULT` の行は `Begin` のロガーの stdout に 1 回（本文と改行の 2 呼び出し）で来た。
+
+## AddVariable（A）
+
+| 節 | 渡したもの | 走らせたソース | 結果 |
+| --- | --- | --- | --- |
+| A01 | `AddVariable("sx_var", <引用符・\・改行・CR・タブ・日本語・{g}・%s を含む文字列>)` | `print(len(sx_var))` ほか | stderr `File "<string>", line 2000\n    vs.sx_var = 'a\'b"c\\d\n … SyntaxError: EOL while scanning string literal` に続けて `NameError: name 'sx_var' is not defined` |
+| A02 | `AddVariable("sx_big", <1,048,580 文字>)` | `print(len(sx_big))` | 同じく 2000 行目の `SyntaxError: EOL …`（値の中の改行の位置）＋ `NameError` |
+| A03 | `AddVariableDef("sx_def", "1 + 2")` | `print(repr(sx_def))` | `NameError: name 'sx_def' is not defined` |
+| A04 | `AddVariable("sx_user_src", "print('before')\nfor\n")`、包みの `__sx_src = sx_user_src` | 包み | 2000 行目の `SyntaxError: EOL …` ＋ `NameError`。包みの結果の行は出ない |
+| A05 | `AddVariable("sx_line", "a'b\"c\\d 日本語")`（改行なし） | `print(vs.sx_line.encode('utf-8').hex())`・`'sx_line' in globals()` | 16 進 `61276222635c6420e697a5e69cace8aa9e`（期待と一致）・`global=False` |
+| A06 | `AddVariableDef("sx_def2", "1 + 2")` | `print(repr(vs.sx_def2))` | `def=3` |
+
+- `AddVariable` の戻り値はどれも 0。
+
+## undo（U）
+
+| 節 | 呼び出し元が記録を開いたか | 包みのソース | 走らせた後 | `EndUndoEvent` の後 | 取り消し 1 回目 | 2 回目 |
+| --- | --- | --- | --- | --- | --- | --- |
+| U01 | 開いた（`kUndoSwapObjects`） | `vs.Layer('sx-u1-a')`・`vs.Rect`・`vs.Layer('sx-u1-b')` | building=yes・a 有・b 有 | building=no | a 無・b 無 | a 無・b 無 |
+| U02 | 開いた | `vs.Layer('sx-u2-a')`・`raise RuntimeError`・`vs.Layer('sx-u2-b')` | building=yes・a 有・b 無 | building=no | a 無・b 無 | 同じ |
+| U03 | 開かない | `vs.Layer('sx-u3-a')`・`vs.Layer('sx-u3-b')` | **building=yes**・a 有・b 有 | building=no | a 無・b 無 | 同じ |
+
+- 取り消しは `DoMenuName("Undo", 0)`（戻り値 0）。
+
+## VectorScript（V・X02）
+
+| 節 | ソース | 窓 | `ExecuteScript` | 所要 | `Error Output` |
+| --- | --- | --- | --- | --- | --- |
+| V01 | `Rect(0,0,10,10)` | 0 | 0 | 7 ms | 変わらない（戻った後の undo の記録は開いている） |
+| V02 | 3 行目 `ThisIsNotAValidCall(;` | 1 | **1** | 1,153 ms | `Line #3:    ThisIsNotAValidCall(;` ＋ 位置の印 ＋ `{ Error: Identifier not declared. }` ＋ `{ Error: Expected a RUN statement at the end of the script }` |
+| V03 | `j := 10 DIV i`（`i = 0`。5 行目） | 0 | 0 | 1 ms | `Error on line=5: P I - Division by zero.` |
+| V04 | `a[k] := 1`（`k = 5`、`ARRAY[1..2]`。5 行目） | 1 | **0** | 1,146 ms | `Error on line=5: P K - Index outside array limits.` |
+| V06 | 3 行目 `NoSuchProcedureSx(1);` | 1 | 1 | 1,243 ms | `Line #3:    NoSuchProcedureSx(1);` ＋ 位置の印 ＋ `{ Error: Identifier not declared. }` ＋ RUN の行の誤り |
+| X02 | `HMove(h, 1, 1)`（`h` は NIL。5 行目） | 0 | 0 | 1〜2 ms | `Error on line=5: P H - Handle variable is NIL.` |
+
+- V02・V04・V06 の窓: 題 `Vectorworks`・`NNADialogWindow`・文字「スクリプトエラーが起こりました。詳細については
+  「エラー情報」を参照してください。」・ボタン「OK」「エラー情報の表示...」。出てから約 100 ms で見つかり、
+  「OK」を押すと戻った（見張りの刻み 11〜12 回）。
+- `Error Output` の改行は LF、構文エラーの引用行の末尾だけ CRLF。中身は毎回置き換わった（追記されない）。
+- 1 回目の X02 の後（16:28）に読んだ `Error Output` の中身は `\nError on line=5: P H - Handle variable is NIL.\n`
+  （48 バイト）だった。2 回目の開始時にも同じ中身が残っていた。
+
+## Python の `vs.*` の失敗（X01）
+
+- ソース: `h = vs.GetObject('sx-no-such-object')`・`print(repr(h))`・`print(repr(vs.GetName(h)))`・
+  `vs.HMove(h, 1, 1)`・`print('after')`。
+- 所要 16〜26 ms・窓 0・stdout `h=0\nname=''\nafter\n`・stderr なし。
+- `Error Output`: `Error: Handle variable is NIL.` が 2 回（`GetName` と `HMove`）。
+
+## 包みの無い `sys.exit(3)`（X03。1 回目だけ）
+
+- ソース: `import sys`・`print('before')`・`sys.exit(3)`。16:28 に節に入り（足跡簿に `X03 begin`）、
+  戻らなかった。ブリッジへの問い合わせ（`vw_lock_status`）も返らなかった。
+- 16:50 の時点で Vectorworks の主プロセスは状態 `R`・CPU 100.1%。画面には題 `Vectorworks`・324×130 の
+  窓が 2 枚あり、中身は描かれていなかった（AX の部品 0）。
+- `sample <pid> 3` の主スレッド（1,956 サンプルすべて同じ）:
+
+```text
+ClockTick → RunProbeTool → RunProbesQuietly → RunOne → vw_payload_run → VwProbeBody
+  → SxPy → SxRunPython → (Vectorworks) → PyRun_SimpleStringFlags
+    → _PyErr_PrintEx → Py_Exit → exit (libsystem_c)
+      → __cxa_finalize_ranges
+        → libredshift-core.dylib（+0x9e1420〜0x9e1438・+0x999eec〜0x999f24・+0x1167878〜0x11678ac）
+```
+
+- `kill -9` で終了させた。クラッシュレポートは作られなかった。
+
+## SDK の宣言（`ci-debug`）
+
+- `IPythonScriptEngine.h` / `IVectorScriptEngine.h` の全文（`sdk-ls`）: どの宣言にも説明文は無い。
+  `CompileScript(script, inShouldDisplayDialogs, outWasCompiledSuccessfully, outLineNumberOfSelectedError,
+  outErrorText)`・`ReportRuntimeWarning` / `ReportRuntimeError(text)`・`Repository_*`・Python の
+  `ScriptContext_Begin(script, logger, loader)`・`AddPackagePath`・`AddVariableDef(name, rightSideValue)`・
+  `AddVariable(name, double)`・`AddVariable(name, const TXString&)`・`Run()`・`RunEx(logger)`。
+- `sdk-grep 'ScriptContext_|ReportRuntimeError|HadScriptErrors|CompileScript\('`: 使っているのは
+  `VWFC/Tools/ImageComparisonTesting.cpp` だけで、`ScriptContext_Begin(script)` →
+  `AddVariable("settingsfile", <パス>)` などの文字列 → `ScriptContext_Run()`。`CGenericLogger::HadScriptErrors`
+  （`GenericLogger.cpp:48`）。
+- `sdk-grep '(var|kKludge|ov)[A-Za-z]*(Script|ScriptErr|ErrorDialog|Debug)'`: `varDebugWriteRenderworksFilePath`（243）・
+  `varShowImagingDebug`（416）・`varDidCancelScriptMenuCommand`（996。「For internal use only - Set to true to notify that
+  script menu command was closed with Cancel.」）の 3 件だけ。

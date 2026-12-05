@@ -1,0 +1,155 @@
+# スクリプトの実行（任意の Python / VectorScript を走らせて失敗を受け取る）
+
+呼ぶ側が渡した任意のソースを、プラグインの OS タイマーの刻みから走らせ、成否・出力・
+エラーの種類・行番号・本文を、**人を止めるダイアログを出さずに**受け取れるかの話
+（[issue #350](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/350)）。
+VW 2026 の macOS（Apple Silicon）で確認。手順・ログは[計測記録](../Metrics/Script%20Execution.md)。
+**Windows は未確認**（下記「未確認のまま残っているもの」）。
+
+どれも実機確認プラグインのブリッジの受け付け（OS タイマーの刻み。
+[Timers and Notifications](Timers%20and%20Notifications.md)）から呼んだ結果である。
+スクリプトエンジンの基本（Python から `vs.*` を使うなら `ExecuteScript` ではなく
+`ScriptContext_Begin` → `ScriptContext_Run(Ex)`）は [Undo](Undo.md)「間接経路」。
+
+## 結論
+
+| 問い | 答え |
+| --- | --- |
+| 刻みから呼べるか | **呼べる。** Python（`ScriptContext_Begin` → `RunEx`）も VectorScript（`ExecuteScript`）も通り、`vs.*` で図形を作れる |
+| Python の失敗はダイアログになるか | **ならない。** 捕まえない例外も構文エラーも、traceback（行番号つき）が**ロガーの stderr** に来るだけで、戻り値は 0 のまま |
+| Python の失敗を行番号つきで受け取れるか | **受け取れる。下記「包み」で走らせる**のがよい。構文エラーは行・桁、実行時エラーは利用者のソースの行、`sys.exit()` は終了コードを 1 行の JSON で返せた |
+| VectorScript の失敗はダイアログになるか | **なるものとならないものがある。** 構文エラー・無い手続き・配列の範囲外はモーダルの「スクリプトエラー」ダイアログ、整数の 0 除算・NIL のハンドルはダイアログ無しで黙って続く |
+| VectorScript の失敗の行と理由を受け取れるか | **受け取れる——ユーザーフォルダの `Error Output` に毎回書かれる**（ダイアログが出る場合も出ない場合も）。戻り値・`CompileScript` の出力引数には来ない |
+| ダイアログを抑える口があるか | **無い。** `ExecuteScript` に引数は無く、program variable・`kKludge*` にも見当たらない【ヘッダ根拠】。出たダイアログは、同じプロセスの刻み（共通モードのタイマー）から押せる |
+| 包みの無い `sys.exit()` | **【危険】Vectorworks が固まる**（CPU 100% のまま戻らず、強制終了が要った）。包みで `SystemExit` を捕まえること |
+
+## Python
+
+### 呼び方: 包んで走らせる
+
+利用者のソースを **base64 で埋め込んだ包み**を `ScriptContext_Begin(包み, logger)` →
+`ScriptContext_RunEx(logger)` で走らせる。包みは Python の中で `compile` / `exec` し、
+`SyntaxError`・`SystemExit`・`BaseException` を捕まえ、`sys.stdout` / `sys.stderr` を差し替えて
+集めた出力ごと、**1 行の JSON を `print` する**（実例はプローブ `script-errors` の `SxWrapper`。
+PR #351 の履歴にある）。
+
+```python
+import sys, io, json, traceback, base64
+src = base64.b64decode('<利用者のソースの base64>').decode('utf-8')
+out, err = io.StringIO(), io.StringIO()
+res = {'status': 'ok'}
+saved = (sys.stdout, sys.stderr)
+sys.stdout, sys.stderr = out, err
+try:
+    exec(compile(src, '<script>', 'exec'), {'__name__': '__main__'})
+except SyntaxError as e:          # 行・桁・本文
+    res = {'status': 'syntax', 'line': e.lineno, 'offset': e.offset, 'message': e.msg}
+except SystemExit as e:           # 捕まえないと VW が固まる
+    res = {'status': 'exit', 'code': repr(e.code)}
+except BaseException as e:        # 利用者のソース（'<script>'）の最後の行を拾う
+    tb = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == '<script>']
+    res = {'status': 'error', 'type': type(e).__name__, 'message': str(e),
+           'line': tb[-1].lineno if tb else None}
+finally:
+    sys.stdout, sys.stderr = saved
+res['stdout'], res['stderr'] = out.getvalue(), err.getvalue()
+print('RESULT ' + json.dumps(res, ensure_ascii=False))
+```
+
+- **どの失敗でもダイアログは出ず、戻るまで 20〜80 ms**（1 MB のソースでも 70 ms）。
+- 関数の中の例外も、**利用者のソースの行**（`<script>` の最後の枠）が取れる。日本語の例外文・出力も
+  そのまま JSON に入る。
+- **ソースは base64 で埋め込む。`ScriptContext_AddVariable` では渡せない**（下記）。
+
+### ロガーと出力
+
+- **出力・traceback は `ScriptContext_Begin` に渡したロガーに来る。** `RunEx` に渡したロガーには
+  どの場合も 1 度も来なかった。両方に同じロガーを渡しておけばよい。
+- `print` 1 回は本文と改行の **2 回の呼び出し**に分かれて来る。UTF-8。2 MB（4 万回の呼び出し）でも
+  落ちず、Python 側の所要は 11 ms だった。
+- 包みを使わない場合でも、失敗は stderr の traceback（`File "<string>", line N`）で分かる。
+  戻り値（`VCOMError`）では分からない。
+
+### `vs.*` の失敗は例外にならない
+
+- **`vs.*` に誤った型・数の引数や NIL のハンドルを渡しても、Python の例外にならず、黙って続く**
+  （`vs.Rect('a', …)` は何も作らずに次の行へ、`vs.HMove(0, …)` も同じ）。包みは `ok` を返す。
+- **理由は `Error Output` に書かれる**（「The object described has zero size」「Invalid number of
+  parameters …」「Handle variable is NIL.」。行番号は付かない）。`vs.*` の失敗まで拾いたいなら、
+  走らせる前後で `Error Output` を比べる（下記「VectorScript」と同じ読み方）。
+- 引数の数が足りないときは、stderr に例外名の無い `File "<string>", line N` の枠だけが出た。
+
+### `ScriptContext_AddVariable` は任意の文字列を渡せない
+
+- **`AddVariable(name, value)` は、ソースの後ろに `vs.<name> = '<value>'` という 1 行を足すだけ。**
+  引用符と `\` はエスケープされるが、**改行はされない**ので、改行を含む値は構文エラー
+  （`EOL while scanning string literal`。2000 行目として報告される）になり、スクリプトそのものが
+  走らない。1 MB の値も同じ。
+- 変数は **`vs.<name>`** にできる（グローバルの `<name>` ではない）。改行の無い値なら、引用符・`\`・
+  日本語を含めてそのまま読めた。
+- `AddVariableDef(name, 式)` は右辺を**式として評価**して `vs.<name>` に入れる（`'1 + 2'` → `3`）。
+
+### 呼び出しをまたぐ状態
+
+- 前回のグローバル変数は残らない（`__name__` は毎回 `'__main__'`）。前回 `import` した `json` も
+  `sys.modules` に残っていなかった。**`sys` に付けた属性は残った**——インタプリタは同じものが使われ
+  続ける。
+
+### 【危険】包みの無い `sys.exit()`
+
+- 捕まえられなかった `SystemExit` を、埋め込みの Python は `Py_Exit` → C の `exit()` で処理する。
+  **Vectorworks はプロセスごと終了しようとし**（保存の確認は出ない）、終了処理（静的なオブジェクトの
+  後始末。レンダラのライブラリの中）で **CPU 100% のまま 20 分以上戻らなかった**。強制終了するしかなく、
+  開いていた図面の未保存の変更は失われる。**包みで必ず `SystemExit` を捕まえる。**
+
+## VectorScript
+
+| 場面 | ダイアログ | `ExecuteScript` の戻り値 | `Error Output` |
+| --- | --- | --- | --- |
+| 成功 | 無し | 0 | 書かれない |
+| 構文エラー | **出る** | 1 | `Line #3: <その行>` ＋ 位置の印 ＋ `{ Error: Identifier not declared. }` |
+| 無い手続きの呼び出し | **出る** | 1 | 同じ形（構文エラーとして扱われる） |
+| 配列の範囲外 | **出る** | **0** | `Error on line=5: P K - Index outside array limits.` |
+| 整数の 0 除算 | 無し | 0 | `Error on line=5: P I - Division by zero.` |
+| NIL のハンドルを `HMove` へ | 無し | 0 | `Error on line=5: P H - Handle variable is NIL.` |
+
+- **`Error Output` は、エラーのたびに丸ごと書き換えられる**（前の中身は残らない）。場所はユーザー
+  フォルダの直下（mac: `~/Library/Application Support/Vectorworks/2026/Error Output`）。プラグインからは
+  `IApplicationFolders::GetUserFolder` → `IFolderIdentifier::GetFullPath` に `Error Output` を足して
+  得られた。**成功したときは書き換わらない**ので、前の失敗の中身が残っている——**走らせる前の更新時刻と
+  中身を控え、変わったときだけ読む**。
+- 「スクリプトエラー」のダイアログの本文は「スクリプトエラーが起こりました。詳細については
+  「エラー情報」を参照してください。」だけで、**行番号と理由は載らない**（「エラー情報の表示...」の先）。
+  ダイアログを読むより `Error Output` を読むほうが早い。
+- **出たダイアログは、同じプロセスの刻みから押せる。** モーダルの間も共通モードの
+  `CFRunLoopTimer` は回り（1.1 秒で 11〜12 回）、「OK」を押すと `ExecuteScript` は戻った。
+  別のプロセスから押す方法は [Dialogs from Other Processes](Dialogs%20from%20Other%20Processes.md)。
+
+### `CompileScript` で事前に確かめる
+
+- **失敗すると、`showDialogs=false` ならダイアログを出さずに `ok=no` を返し、行と理由を
+  `Error Output` に書く。** 出力引数の行番号は `-2`、`outErrorText` は空のまま（`showDialogs=true` でも同じ。
+  こちらは「スクリプトエラー」のダイアログを出す）。
+- **成功すると、`showDialogs=false` でも「コンパイルに成功しました。」のダイアログを出す**（毎回。
+  刻みの中でも同じ。[Undo](Undo.md) の【罠】と同じ）。
+- だから「構文を先に確かめてから走らせる」は、**成功のダイアログを押す仕掛けが要る**。構文エラーを
+  ダイアログなしで知るだけなら `CompileScript(false)` ＋ `Error Output` で足りるが、どのみち
+  `ExecuteScript` の実行時エラー（配列の範囲外）でダイアログが出うるので、**刻みから押す仕掛けは
+  どちらにしても要る**。
+- Python の `CompileScript(false)` は、構文エラーでも `ok=no`・行 `-2`・本文は空で、`Error Output` を
+  空に書き換えるだけだった。使えない（包みの `compile` を使う）。
+
+## undo
+
+- **スクリプトが図形を作ると、undo の記録が開いたまま戻ってくる**（呼び出し元が開いていなくても）。
+  呼び出し元が `EndUndoEvent` で閉じれば、**取り消し 1 回で、スクリプトが作ったもの（レイヤ 2 枚と
+  矩形）が全部戻った**。
+- 呼び出し元が先に `SetUndoMethod(kUndoSwapObjects)` で記録を開いてから走らせても同じ（1 段）。
+  **途中で例外になったスクリプト**も、それまでに作ったものが 1 回で戻った。
+- 図形を作らない失敗（例外・構文エラー）の後は、記録は閉じていた。
+
+## 未確認のまま残っているもの
+
+- **Windows で同じに振る舞うか**（ダイアログの出方・`Error Output` の場所と中身・包みの無い
+  `sys.exit()`・スクリプトが出すダイアログの間に刻みが再入するか）。
+- **`vs.*` が触る図面**——前面でない図面を対象にできるか（前面にしてから走らせればよいか）。
