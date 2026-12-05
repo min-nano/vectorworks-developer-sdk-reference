@@ -914,8 +914,86 @@ VW 同梱ライブラリのコピー（270 MB。図形 5 個で、大半はテ�
   どれも `true` で、目印は名指したほうのものだった。
 - B（47）を `out\old-saved.vwx` へ保存すると、47 だけがそのパス・`fIsInMemoryOnly=no` になり、50 は `old_v2025.vwx` のまま残った。
 
-**mac**: プローブではまだ測っていない。CLI のプラグインの実機の確認（[plugin-command-line-interface#100](https://github.com/min-nano/vectorworks-plugin-command-line-interface/pull/100)。
-VW 2026）で、古い版（2024）の同じ名前の 2 つがどちらも `/Applications/VW2026/old v2026.vwx`、読み取り専用の 2 つが `ro コピー 1`・`ro コピー 2` だった。
+**mac**: VW 2026（31.6.0(872399)）/ macOS 26.6.2（仮想マシン）。2026-12-05。プローブ `copy-names`（PR #331 のコミット `5d6fb02`。
+公開ビルドの本体 `d911ef67ce5c`）を、ブリッジの `vw_run_probe`（`new_document=true`）で同じ起動の中で 3 回走らせた。手順は Windows と同じ
+（使用中の段だけ、mac ではプローブが握らず、一時ディレクトリの `VwSdkProbes-copy-names-held.txt` に書いたファイルを開く）。
+走り出しの一覧には、前の調査（#303）で開いた保存済みの `c1.vwx`（fileRef 2）が 1 枚残っていた。
+
+| 回 | 古い版の見本 | 使用中の見本 | 結果 |
+| --- | --- | --- | --- |
+| 1 | 置かない（プローブが作る） | 置かない | 無題・読み取り専用は測れた。古い版は見本なしで失敗（下） |
+| 2 | 1 回目に書けた `export-29.vwx` を `$TMPDIR/VwSdkProbes-copy-names-old.vwx` に置いた | 置かない | 全段を通った |
+| 3 | 同上 | 他人の名前の `.lck` を手で置いた 3 つ（下） | 全段を通った |
+
+`ExportDocument`（1 回目。前面は新規の無題 1 枚）:
+
+| `version` | 戻り値 | 所要 | ファイル | 先頭の文字 |
+| --- | --- | --- | --- | --- |
+| 30 | `true` | 961 ms | 41,365 バイト | `VectorWorks 223` |
+| 2025 | `false` | 0 ms | 無い | — |
+| 29 | `true` | 23 ms | 41,340 バイト | `VectorWorks 220` |
+| 2024 | `false` | 0 ms | 無い | — |
+
+- プローブは書き出しの版を先頭の `VW<版>` で読むので、どれも 0 と読み、`Libraries` の中も 31 しか見つからず「古い版の見本が無い」で終えた
+  （Windows の 2 回目と同じ）。
+- 先頭は `00 00 09 e0 … 00 20` の後に `VectorWorks 220` と、シリアルの一部（`EMXJAZ-G1P0ZB`）が続く。VW 2026 が保存した `.vwx` の先頭は
+  `VW31.6.0 VW31.6.0`。
+
+無題（3 回の各回。fileRef: パス）:
+
+| 段 | 1 回目 | 2 回目 | 3 回目 |
+| --- | --- | --- | --- |
+| 走り出し | 5: 名称未設定 2 | 18: 名称未設定 10 | 39: 名称未設定 17 |
+| U1〜U3 | 6〜8: 名称未設定 3〜5 | 19〜21: 11〜13 | 40〜42: 18〜20 |
+| U2 を閉じて U4 | 9: 名称未設定 6 | 22: 14 | 43: 21 |
+| U4 を閉じて U5 | 10: 名称未設定 7 | 23: 15 | 44: 22 |
+| 全部閉じて U6 | 11: 名称未設定 8 | 24: 16 | 45: 23 |
+
+- どれも `OpenDocumentPath(nullptr)` は `true`（258〜309 ms）、`fIsInMemoryOnly=yes`。
+
+読み取り専用（`<作業用>` は `$TMPDIR/VwSdkProbes-copy-names-<エポック秒>`）:
+
+| 開いたもの | 1 回目 | 2 回目 | 3 回目 | 所要 |
+| --- | --- | --- | --- | --- |
+| A `a/ro.vwx` | `/Applications/VW2026/ro コピー 1` | `ro コピー 5` | `ro コピー 9` | 415〜565 ms |
+| B `b/ro.vwx` | `ro コピー 2` | `ro コピー 6` | `ro コピー 10` | 415〜467 ms |
+| X `a/other.vwx` | `other コピー 1` | `other コピー 2` | `other コピー 3` | 418〜463 ms |
+| A2（A をもう一度） | `ro コピー 3` | `ro コピー 7` | `ro コピー 11` | 444〜449 ms |
+| A を閉じた後の A3 | `ro コピー 4` | `ro コピー 8` | `ro コピー 12` | 410〜436 ms |
+
+- 各回の終わりにはプローブが開いたものをすべて閉じた（「消えた=yes」）。それでも次の回は続きの番号から始まった。
+- どれも `true`・確認なし・`fIsInMemoryOnly=yes`。B を保存すると B だけがそのパス・`fIsInMemoryOnly=no` になった（`GSError=0`）。
+
+古い版（2・3 回目。見本は 29 の書き出し。2 回目の fileRef）:
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a/old.vwx` | `/Applications/VW2026/old v2026.vwx` | 30 | 444 ms |
+| B `b/old.vwx` | **`/Applications/VW2026/old v2026.vwx`**（A と同じ） | 31 | 430 ms |
+| X `a/old2.vwx` | `old2 v2026.vwx` | 32 | 450 ms |
+| A2（A をもう一度。A は開いている） | **`old v2026B.vwx`** | 33 | 440 ms |
+| A を閉じた後の A3 | **`old v2026.vwx`**（B と同じ） | 34 | 445 ms |
+| 読み取り専用の A・B・A2・A3 | `oldro v2026.vwx`・`oldro v2026.vwx`・`oldro v2026B.vwx`・`oldro v2026.vwx` | 35〜38 | 415〜437 ms |
+
+- 3 回目も同じ名前になった（fileRef 55〜63）。どれも `true`・確認なし・`fIsInMemoryOnly=yes`。
+- 重なった 2 枚（30 と 31、31 と 34、35 と 36、36 と 38。3 回目も同じ組）への `SwitchToOpenFile` はどれも `true` で、目印は名指したほうのものだった。
+  ほかの種類も、2 往復のすべてで一致した。
+- B（31）を `out/old-saved.vwx` へ保存すると、31 だけがそのパス・`fIsInMemoryOnly=no` になり、34 は `old v2026.vwx` のまま残った。
+
+使用中の代わりに置いたもの（3 回目）: 2 回目の `ro-saved.vwx`（VW 2026 が保存したもの）を `a/held.vwx`・`b/held.vwx`・`a/held2.vwx` に
+写し、隣に `.held.lck` / `.held2.lck`（`<User>otheruser</User>`・`<Computer>other-mac</Computer>`・`<LockedTime>3879314534</LockedTime>`。
+VW の書く形と同じ XML）を置いた。見張り（#303 の AX のヘルパー。「はい(Y)」を押す）を 60 秒仕掛けた。
+
+| 開いたもの | パス | fileRef | 所要 |
+| --- | --- | --- | --- |
+| A `a/held.vwx` | **元のパスのまま**（`fIsInMemoryOnly=no`） | 51 | 719 ms |
+| B `b/held.vwx` | 元のパスのまま | 52 | 443 ms |
+| X `a/held2.vwx` | 元のパスのまま | 53 | 426 ms |
+| A2（A をもう一度。A は開いている） | **`false`**・新しい図面なし | — | 48 ms |
+| A を閉じた後の A3 | 元のパスのまま | 54 | 416 ms |
+
+- 確認の窓は 1 枚も出なかった（見張りが 0 枚）。走らせた後、置いた `.lck` は無くなっていた（閉じたので消えた）。
+  手で置いた `.lck` では使用中にならない（上の「ロックファイル」の節と同じ）ので、これは使用中の測定ではない。
 
 ### `fIsInMemoryOnly=yes` の図面を自分のパスへ上書き保存した実測
 
