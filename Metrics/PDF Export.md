@@ -431,3 +431,52 @@ GUI で「取り消し」を 1 回実行すると出た（見え方の確認）�
 | 7 | メニュー | 5 と同じ（ビューポートは古くない） | R19000・no・2（変わらず） | **出た** |
 
 - 5 の `ExportPDFPages` の前は R10000・yes・4。`EndAndRemoveUndoEvent=yes`。
+- 7 の `ExportPDFPages` の前後とも R19000・no・2（ビューポートとワークシートに直すものは無い）。
+
+### プラグインオブジェクト（`fResetPluginObjects`）
+
+プローブ `export-pdf-pio-reset`（PR #353。役目を終えたので消してある）。
+
+**1 回目（本体 `c5ec2f874f1e`）**: 新規の空図面のシートレイヤに、既定のプラグインオブジェクト
+24 種を `CreateCustomObject(<ユニバーサル名>, 点)` で順に作り、
+`GetObjectProperty(h, 23 /* kObjXPropResetBeforeExport */, value)` を読む予定だった。
+
+- 種類ごとに初めて作るとき、「オブジェクトの設定」のダイアログが出て戻らない
+  （ブリッジの `vw_run_probe` は 30 分で打ち切られた。コンピュータの操作で OK を押すと進んだ）。
+- 6 つ目の `Callout` で、そのダイアログの後に **Vectorworks ごと落ちた**（SIGSEGV。落ちた所は
+  `NotesManager::Data::CCalloutObjData::HandleLegacyData` ← `LoadObjectData` ←
+  `CCalloutObject_ShapePane::TransferToView`。クラッシュレポート
+  `Vectorworks-2026-12-05-175840.ips`）。ダイアログには Return キーで応えていた。
+- それまでに作れたもの:
+
+| ユニバーサル名 | 作れたか | `kObjXPropResetBeforeExport` | 中の図形の数 |
+| --- | --- | --- | --- |
+| Data Tag | 作れた（型 86） | yes | 5 |
+| Drawing Label | 作れた | yes | 6 |
+| Title Block Border | 作れた | yes | 21 |
+| North Arrow | 作れた | no | 2 |
+| Graphic Scale | nil | — | — |
+| Revision Marker | 作れた | no | 3 |
+
+**2 回目（本体 `e0f5c5b6dda2`）**: 上の yes の 3 つと North Arrow をシートに作り、中身の最初の
+図形（`FirstMemberObj`）のハンドルが変わるかでリセットを見た。まず対照として各々に
+`ResetObject`（ここでも「オブジェクトの設定」が出た）、その後に書き出しを 4 回
+（D: 更新の 3 つを偽／A・A2: 真／B: 真で `kUndoSwapObjects` のイベントを `EndAndRemoveUndoEvent`）。
+
+| | Data Tag | Drawing Label | Title Block Border | North Arrow |
+| --- | --- | --- | --- | --- |
+| `ResetObject` の後 | 変わらない（数 5→8） | 変わる（6→11） | 変わらない（21→40） | 変わる（2→3） |
+| D（偽）の後 | 変わらない（5） | **変わる**（6） | 変わらない（21） | 変わる（2） |
+| A の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+| A2 の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+| B の後 | 変わらない | **変わる** | 変わらない | 変わらない |
+
+- 数は各時点の `FirstMemberObj` から数えた直下の図形の数。D 以降は作った直後の数に戻っていた。
+- 書き出しの戻り値はどれも 0、PDF は 7.6 KB 前後。どの書き出しでもダイアログは出なかった。
+
+**3 回目（本体 `d619ab6bbb35`。2 回目の図面のまま）**: シート `PR-0` に Drawing Label を作り
+（この図面では 2 回目に作ってあるのでダイアログは出なかった）、書き出しの前にシートレイヤの
+名前を変え（`SetObjectName`）、ラベルの中の文字（`GetTextChars`）を読んだ。
+
+- ラベルの文字は作った直後から最後まで `名称未設定 3`・`縮尺: 1:1`・`1` で、シートの名前を
+  変えても、どの書き出し（D・D2・A・B）の後でも変わらなかった。
