@@ -33,7 +33,7 @@
 
     【新旧はビルド ID で比べる】コミットではない（同じ sha から、同居させる PR を変えて
     何度もビルドされるため）。公開側はリリース本文の隠しメタデータの build= と shell=、
-    入っている側は本体がカタログ "VwSdkProbes.probes.txt" の build=、殻が
+    入っている側は本体がカタログ "VwSdkProbesPayloads\VwSdkProbes.probes.txt" の build=、殻が
     "<name>.build-info.txt" の shell=。
 
     【API が使えないときの逃げ道】q は最初に GitHub の API（api.github.com）を叩くが、
@@ -70,6 +70,8 @@ $VW_NAME = 'VwSdkProbes'
 # plugin/src/PayloadHost.h の payload::FileNameFor / CatalogFileName と対。
 $VW_PAYLOAD_PREFIX = 'VwSdkProbesPayload-'
 $VW_CATALOG = 'VwSdkProbes.probes.txt'
+# 本体とカタログを入れるフォルダ（殻の隣）。plugin/src/PayloadHost.h の payload::PayloadDirName と対。
+$VW_PAYLOAD_DIR = 'VwSdkProbesPayloads'
 $VW_PLUGINS_DIR = if ($env:VW_PLUGINS_DIR) { $env:VW_PLUGINS_DIR } else { Join-Path $env:APPDATA 'Nemetschek\Vectorworks\2026\Plug-Ins' }
 # **API を通さない取得先。** 資産の URL はタグと名前から決まるので、api.github.com が
 # 使えないときはこちらから引く（下の Invoke-Query）。
@@ -172,11 +174,11 @@ function Get-StampValue([string] $file, [string] $key) {
     return 'none'
 }
 
-# 入っている**本体一式**のビルド ID（カタログ "VwSdkProbes.probes.txt" の build=）。
+# 入っている**本体一式**のビルド ID（カタログ "VwSdkProbesPayloads\VwSdkProbes.probes.txt" の build=）。
 # 本体は群ごとに分かれているが、**どれも同じビルドから出る**ので、ビルド ID は
 # カタログが持っていれば足りる（plugin/cmake/ProbeCatalog.cmake）。
 function Get-InstalledBuild {
-    return Get-StampValue $VW_CATALOG 'build'
+    return Get-StampValue (Join-Path $VW_PAYLOAD_DIR $VW_CATALOG) 'build'
 }
 
 # 入っている**殻**の ID（"VwSdkProbes.build-info.txt" の shell=）。
@@ -197,32 +199,44 @@ function Install-File([string] $src, [string] $dst) {
     Copy-Item -LiteralPath $src -Destination $dst -Force
 }
 
-# **本体一式**（群ごとの .vwpayload）とカタログを入れ替える。新しい版に無い本体は消す
-# ——残すと、カタログに載っていないファイルだけが古いまま居座る（実機で「消したはずの
-# PR のプローブが動く」の元になる）。失敗したら $false（理由は $script:LastError）。
+# **本体一式**（群ごとの .vwpayload）とカタログが入ったフォルダ（VwSdkProbesPayloads）を、
+# まるごと入れ替える。フォルダごと置き換えるので、新しい版に無い本体も一緒に消える——残すと、
+# カタログに載っていないファイルだけが古いまま居座る（実機で「消したはずの PR のプローブが
+# 動く」の元になる）。本体は読み込まれていない（殻は複製を読む）ので、フォルダの名前は
+# 変えられる。失敗したら $false（理由は $script:LastError）。
 function Install-Payloads([string] $work) {
-    foreach ($f in Get-ChildItem -LiteralPath $work -Filter "$VW_PAYLOAD_PREFIX*.vwpayload" -ErrorAction SilentlyContinue) {
-        try { Install-File $f.FullName (Join-Path $VW_PLUGINS_DIR $f.Name) }
-        catch { $script:LastError = "本体（$($f.Name)）のコピーに失敗しました。"; return $false }
+    $src = Join-Path $work $VW_PAYLOAD_DIR
+    if (-not (Test-Path -LiteralPath $src -PathType Container)) {
+        $script:LastError = "$VW_PAYLOAD_DIR が zip 内に見つかりません。"; return $false
     }
 
-    # **カタログは本体の後**。先に置くと、本体のコピーが途中で落ちたときに
-    # 「カタログには載っているのにファイルが無い」状態が残る。
-    $cat = Join-Path $work $VW_CATALOG
-    if (Test-Path -LiteralPath $cat) {
-        try { Install-File $cat (Join-Path $VW_PLUGINS_DIR $VW_CATALOG) }
-        catch { $script:LastError = 'カタログのコピーに失敗しました。'; return $false }
-    }
+    # 前回の入れ替えがどかしたフォルダを掃除する。
+    Get-ChildItem -LiteralPath $VW_PLUGINS_DIR -Filter "$VW_PAYLOAD_DIR.old-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop } catch {} }
 
-    # 今度の版に無い本体を消す。
-    foreach ($f in Get-ChildItem -LiteralPath $VW_PLUGINS_DIR -Filter "$VW_PAYLOAD_PREFIX*.vwpayload" -ErrorAction SilentlyContinue) {
-        if (-not (Test-Path -LiteralPath (Join-Path $work $f.Name))) {
-            try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch {}
-        }
+    # 今のフォルダを名前を変えてどかしてから、新しいものを置く。
+    $dst = Join-Path $VW_PLUGINS_DIR $VW_PAYLOAD_DIR
+    $bak = $null
+    if (Test-Path -LiteralPath $dst) {
+        $bak = "$VW_PAYLOAD_DIR.old-$([System.IO.Path]::GetRandomFileName())"
+        try { Rename-Item -LiteralPath $dst -NewName $bak -ErrorAction Stop }
+        catch { $script:LastError = "本体一式（$VW_PAYLOAD_DIR）をどかせませんでした。"; return $false }
     }
+    try { Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force -ErrorAction Stop }
+    catch {
+        # 置けなければ、どかしたものを戻す（本体が 1 本も無い状態を残さない）。
+        if (Test-Path -LiteralPath $dst) { try { Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction Stop } catch {} }
+        if ($bak) { try { Rename-Item -LiteralPath (Join-Path $VW_PLUGINS_DIR $bak) -NewName $VW_PAYLOAD_DIR -ErrorAction Stop } catch {} }
+        $script:LastError = "本体一式（$VW_PAYLOAD_DIR）のコピーに失敗しました。"; return $false
+    }
+    if ($bak) { try { Remove-Item -LiteralPath (Join-Path $VW_PLUGINS_DIR $bak) -Recurse -Force -ErrorAction Stop } catch {} }
 
-    # 旧版（本体が 1 本だった頃）の置き土産も片付ける。
-    foreach ($f in @('VwSdkProbesPayload.vwpayload', 'VwSdkProbesPayload.build-info.txt')) {
+    # 前の置き方（本体とカタログが殻の隣に並んでいた頃と、本体が 1 本だった頃）の置き土産を
+    # 片付ける。
+    foreach ($f in Get-ChildItem -LiteralPath $VW_PLUGINS_DIR -Filter "$VW_PAYLOAD_PREFIX*.vwpayload" -File -ErrorAction SilentlyContinue) {
+        try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch {}
+    }
+    foreach ($f in @($VW_CATALOG, 'VwSdkProbesPayload.vwpayload', 'VwSdkProbesPayload.build-info.txt')) {
         $old = Join-Path $VW_PLUGINS_DIR $f
         if (Test-Path -LiteralPath $old) { try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } catch {} }
     }
@@ -264,8 +278,9 @@ function Install-Build([string] $url) {
         # **zip の直下にあるものを、そのまま置く**（ファイル名を列挙しない）。列挙すると、
         # 配布物にファイルを足したときに**古い版のこのスクリプトが新しいファイルを
         # 置いてくれない**——入れ替えを行うのは常に「いま入っている＝古い」版だからで、
-        # 実際に同梱スクリプトを 1 本足したときにそれを踏んだ。本体（.vwpayload）と
-        # カタログだけは Install-Payloads が別に扱うので、ここでは飛ばす。
+        # 実際に同梱スクリプトを 1 本足したときにそれを踏んだ。本体とカタログのフォルダは
+        # Install-Payloads が別に扱う（ここはファイルだけを置く）。前の置き方の本体と
+        # カタログが zip の直下にあっても、ここでは飛ばす。
         foreach ($item in Get-ChildItem -LiteralPath $work -File -ErrorAction SilentlyContinue) {
             if ($item.Name -like "$VW_PAYLOAD_PREFIX*.vwpayload" -or $item.Name -eq $VW_CATALOG) { continue }
             try { Install-File $item.FullName (Join-Path $VW_PLUGINS_DIR $item.Name) }
@@ -300,8 +315,8 @@ function Install-Payload([string] $url) {
         try { Expand-Archive -LiteralPath $zip -DestinationPath $work -Force }
         catch { $script:LastError = 'アーカイブの展開に失敗しました。'; return $false }
 
-        if (-not (Test-Path -LiteralPath (Join-Path $work $VW_CATALOG))) {
-            $script:LastError = "$VW_CATALOG が zip 内に見つかりません。"; return $false
+        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $work $VW_PAYLOAD_DIR) $VW_CATALOG))) {
+            $script:LastError = "$VW_PAYLOAD_DIR\$VW_CATALOG が zip 内に見つかりません。"; return $false
         }
 
         if (-not (Test-Path -LiteralPath $VW_PLUGINS_DIR)) {

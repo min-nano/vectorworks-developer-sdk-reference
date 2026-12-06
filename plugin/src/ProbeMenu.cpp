@@ -259,7 +259,7 @@ namespace vwprobe
 		std::vector<Choice> ReadChoices(catalog::Catalog& cat, std::string& error)
 		{
 			std::vector<Choice> out;
-			const std::string catalogPath = SiblingFilePath(payload::CatalogFileName());
+			const std::string catalogPath = PayloadFilePath(payload::CatalogFileName());
 			if (catalogPath.empty())
 			{
 				error = "カタログ（" + payload::CatalogFileName() +
@@ -271,7 +271,8 @@ namespace vwprobe
 			if (!ReadTextFile(catalogPath, text, why))
 			{
 				error = "カタログを読めませんでした。\n" + catalogPath +
-						" が殻（プラグイン）の隣にありますか？\n（" + why + "）";
+						" が殻（プラグイン）の隣の " + payload::PayloadDirName() +
+						" フォルダにありますか？\n（" + why + "）";
 				return out;
 			}
 			cat = catalog::Parse(text);
@@ -284,7 +285,7 @@ namespace vwprobe
 				Choice choice;
 				choice.probe = probe;
 				choice.group = *group;
-				choice.payloadPath = SiblingFilePath(group->file);
+				choice.payloadPath = PayloadFilePath(group->file);
 				choice.available = FileExists(choice.payloadPath);
 				out.push_back(choice);
 			}

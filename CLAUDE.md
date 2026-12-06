@@ -263,10 +263,13 @@ PR にし、必要な実機確認を経て Findings へ確定内容を反映す�
   リリースへ zip とマニフェスト `vw2026.json` を置き、転がりタグにも同じマニフェストを置く
   （`probe-build.yml` の release ジョブ・[`scripts/probe-vw2026.sh`](scripts/probe-vw2026.sh)。
   CLI はタグを再利用しない前提なので、転がりタグだけでは入れられない）。レジストリは
-  コマンドラインプラグイン側の `registry/vw2026.json`。**CLI の更新は Vectorworks を止めて
-  行うので、再起動の要らない入れ替えは当面は下の自前のアップデータのまま**
-  （CLI 側で動かしたままの入れ替えを設計中。それまでは併用する。`plugin/README.md`
-  「コマンドラインプラグイン（`vw2026 install`）で入れる」）。
+  コマンドラインプラグイン側の `registry/vw2026.json`。**殻が変わらない版は
+  `vw2026 install sdk-probes@latest --live` で Vectorworks を動かしたまま入れ替えられる**
+  ——マニフェストの `live` に殻の ID と、ビルドごとに変わるもの（本体とカタログのフォルダ
+  `VwSdkProbesPayloads/`、Windows は加えて `VwSdkProbes.build-info.txt`）を書いてある。
+  **ビルドごとに変わるものを殻の隣へ足すときは、`scripts/probe-vw2026.sh` の `live_paths` にも
+  足す**（足さないと、`--live` で入れ替えたときにそれが古いまま残る）。下の自前のアップデータも
+  併用する（`plugin/README.md`「コマンドラインプラグイン（`vw2026 install`）で入れる」）。
 - **入れ替えの入口はピッカーの先頭項目ひとつだけで、起動時には何も確認しない。**
   新しいビルドを取りに行くのは、利用者がメニュー「SDK 実機プローブ…」を開いて
   **`＊ 新しいプローブビルドを確認して入れ替える…` を選んだとき**だけである

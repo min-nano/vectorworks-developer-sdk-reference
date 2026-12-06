@@ -195,6 +195,11 @@ namespace vwprobe
 #endif
 	}
 
+	std::string PayloadFilePath(const std::string& fileName)
+	{
+		return SiblingFilePath(payload::InPayloadDir(fileName, PathSeparator()));
+	}
+
 	std::string TempDirectory()
 	{
 		std::error_code ec;

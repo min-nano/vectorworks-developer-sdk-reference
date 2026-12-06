@@ -195,7 +195,8 @@ curl() {
 # ---------------------------------------------------------------------------
 # q: API が答えるとき（ふだんの道）。
 # ---------------------------------------------------------------------------
-printf 'build=INSTALLED1\n' >"$PLUGINS/VwSdkProbes.probes.txt"
+mkdir -p "$PLUGINS/VwSdkProbesPayloads"
+printf 'build=INSTALLED1\n' >"$PLUGINS/VwSdkProbesPayloads/VwSdkProbes.probes.txt"
 API_BODY='{"name":"Probes (abc1234)","body":"<!-- vw-probes\nbuild=BUILD123\nshell=SHELL123\nprobes=alpha,beta\n-->\n","assets":[{"name":"VwSdkProbes.vlb.zip","browser_download_url":"https://example.invalid/vlb.zip"},{"name":"VwSdkProbes.vwlibrary.zip","browser_download_url":"https://example.invalid/vwlibrary.zip"}]}'
 out="$(mode_q)"
 check "q: API から本体・殻・資産を読む" "$out" "installed=INSTALLED1
@@ -286,6 +287,42 @@ DL_EXIT=7
 out="$(mode_do_install_payload "https://example.invalid/VwSdkProbes.vwlibrary.zip")"
 check_contains "本体だけの入れ替えでも理由を言う" "$out" "curl 終了コード 7"
 DL_EXIT=0
+
+# ---------------------------------------------------------------------------
+# install_payloads: 本体とカタログのフォルダ（VwSdkProbesPayloads/）を**まるごと**入れ替える。
+# 前の版にだけある本体は消え、前の置き方（殻の隣に並べていた頃）の置き土産も片付く。
+# ---------------------------------------------------------------------------
+# 署名と隔離フラグの解除は macOS のコマンドなので、ここでは何もしない代役にする。
+sanitize() { :; }
+NEW="$WORK/new"
+mkdir -p "$NEW/VwSdkProbesPayloads"
+printf 'build=NEW1\n' >"$NEW/VwSdkProbesPayloads/VwSdkProbes.probes.txt"
+printf 'main\n' >"$NEW/VwSdkProbesPayloads/VwSdkProbesPayload-main.vwpayload"
+printf 'old\n' >"$PLUGINS/VwSdkProbesPayloads/VwSdkProbesPayload-pr9.vwpayload"
+printf 'old\n' >"$PLUGINS/VwSdkProbesPayload-pr8.vwpayload"
+printf 'build=OLD\n' >"$PLUGINS/VwSdkProbes.probes.txt"
+printf 'old\n' >"$PLUGINS/VwSdkProbesPayload.vwpayload"
+# 呼ばれる側が set -e を立てるので、失敗の終了コードは || で受ける。
+rc=0
+out="$(install_payloads "$NEW")" || rc=$?
+check "install_payloads: 成功する" "$rc" "0"
+check "新しいカタログが入る" "$(installed_build)" "NEW1"
+check "新しい本体が入る" "$(cat "$PLUGINS/VwSdkProbesPayloads/VwSdkProbesPayload-main.vwpayload")" "main"
+check "前の版にだけある本体は消える" "$([ -e "$PLUGINS/VwSdkProbesPayloads/VwSdkProbesPayload-pr9.vwpayload" ] && echo left || echo gone)" "gone"
+check "殻の隣の古い本体は消える" "$([ -e "$PLUGINS/VwSdkProbesPayload-pr8.vwpayload" ] && echo left || echo gone)" "gone"
+check "殻の隣の古いカタログは消える" "$([ -e "$PLUGINS/VwSdkProbes.probes.txt" ] && echo left || echo gone)" "gone"
+check "本体が 1 本だった頃の置き土産も消える" "$([ -e "$PLUGINS/VwSdkProbesPayload.vwpayload" ] && echo left || echo gone)" "gone"
+check "作業用の .new は残らない" "$([ -e "$PLUGINS/VwSdkProbesPayloads.new" ] && echo left || echo gone)" "gone"
+
+# zip にフォルダが無ければ（前の置き方の zip）、何も触らずに理由を言う。
+OLDZIP="$WORK/oldzip"
+mkdir -p "$OLDZIP"
+printf 'x\n' >"$OLDZIP/VwSdkProbesPayload-main.vwpayload"
+rc=0
+out="$(install_payloads "$OLDZIP")" || rc=$?
+check "フォルダの無い zip は断る" "$rc" "1"
+check_contains "断った理由を言う" "$out" "VwSdkProbesPayloads が zip 内に見つかりません"
+check "断ったときは入っているものを残す" "$(installed_build)" "NEW1"
 
 # ---------------------------------------------------------------------------
 # fetch_reason 単体（理由の文言は 1 行であること）。
