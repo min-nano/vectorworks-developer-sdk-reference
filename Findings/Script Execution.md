@@ -151,6 +151,22 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
 - 呼び出し元が先に `SetUndoMethod(kUndoSwapObjects)` で記録を開いてから走らせても同じ（1 段）。
   **途中で例外になったスクリプト**も、それまでに作ったものが 1 回で戻った。
 - 図形を作らない失敗（例外・構文エラー）の後は、記録は閉じていた。
+- **何も作らない・変えないスクリプトは、取り消しの段を増やさない**（mac・Windows。
+  [#359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)。
+  [実測](../Metrics/Script%20Execution.md#何も作らないスクリプト既存の図形を変えるスクリプトの取り消しem)）。
+  `print` だけ・構文エラー・`vs.*` の失敗だけ（無い名前の `GetObject`）・実行時エラーを、呼び出し元が開いた
+  記録の中で走らせて `EndUndoEvent` で閉じても、**次の取り消しは利用者の直前の操作を戻した**（空振りしない）。
+  その次は、さらに前の操作を戻した。レイヤと図形の数は戻し方どおりで、図面は壊れなかった。
+  `EndAndRemoveUndoEvent` で閉じても、記録を開かずに走らせても同じ。
+  - だから **`run_script` のように「記録を開いて走らせ、戻ったら `EndUndoEvent` で閉じる」作りは、
+    スクリプトが何もしなくてもそのままでよい**。記録が空かどうかを読む関数は SDK に無い【ヘッダ根拠】が、
+    読む必要も無い。[Undo](Undo.md) の「登録が 1 件も無いときはイベントごと捨てる」（空のイベントを残すと
+    図面が壊れる）は、この経路（Python のスクリプトエンジン）では起きなかった。
+- **既にある図形を変えるスクリプトも、取り消し 1 回で元に戻る**（mac・Windows）。`vs.HMove`・`vs.SetName`・
+  `vs.SetClass`・`vs.DelObject`・`vs.SetLW` のどれも、記録を開いても開かなくても、`EndUndoEvent` の後の
+  取り消し 1 回で変更が戻り、2 回目はその前の操作を戻した（mac で確かめた。Windows は 1 回目まで）。
+  - 記録を開かずに走らせても、スクリプトは**記録を開いたまま戻る**（`building=yes`）。作る場合と同じく、
+    呼び出し元が `EndUndoEvent` で閉じる。
 
 ## 対象の図面
 

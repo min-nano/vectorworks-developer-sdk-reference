@@ -138,16 +138,15 @@ gSDK->EndAndRemoveUndoEvent();
   **ビューポートが古くなくても付いた**ので、更新のせいではなく、この書き出し方そのもので
   付く。SDK にはこの状態を読む関数が無い（`MarkCurrentDocChanged` で付けることだけできる）ので、
   mac では窓の印を、Windows では Ctrl+S で保存されるか（下記）を見た。
-  - **付けるのは undo イベントを閉じることと、`ExportPDFPages` そのもの。** Windows（VW 2026）で 1 段ずつ切り分けた
-    （[実測](../Metrics/PDF%20Export.md#保存が必要になる呼び出しexport-pdf-dirty)）。
+  - **付けるのは undo イベントを閉じることと、`ExportPDFPages` そのもの。** Windows と mac（VW 2026）で 1 段ずつ切り分け、
+    同じ結果だった（[Windows](../Metrics/PDF%20Export.md#保存が必要になる呼び出しexport-pdf-dirty)・
+    [mac](../Metrics/PDF%20Export.md#mac保存が必要になる呼び出し362)）。
     - **付いた**: 空の undo イベントを開いて `EndAndRemoveUndoEvent` で捨てるだけ（書き出さない）。
       現在のレイヤと違うシートを `ExportPDFPages` で書き出すこと（囲まなくても、更新の 3 つが偽でも）。
     - **付かなかった**: `SetOptions`。`OpenPDFDocument` → `ClosePDFDocument`（頁を書かない）。
   - だから**捨てる囲み方でも囲まない書き出しでも、書き出せば保存が必要になる**。避ける手は見つかっていない。
     [Documents](Documents.md#実測-正解閉じるで保存の確認が出るかと突き合わせた)の「undo イベント付きの変更で変更ありになる」と
     同じ形で、囲まない書き出しは「画面移動」の段が、捨てる囲み方は捨てたイベントがそれに当たる【推定】。
-  - mac での切り分けは [issue #362](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/362)。
-    mac でも同じと見ている【推定】。
 - **`fResetPluginObjects` が真なら、`ExportPDFPages` は書き出すシートの上の
   「書き出し前にリセットする」プラグインオブジェクトを作り直す**
   （[実測](../Metrics/PDF%20Export.md#プラグインオブジェクトfresetpluginobjects)）。
@@ -271,6 +270,5 @@ VW 2025（30.8.0）/ Windows 11（3D の描画の無い ARM64 の仮想マシン
 
 ## 未確認のまま残っているもの
 
-- **mac で、保存が必要になる呼び出しの切り分け**（Windows では切り分けた。mac は
-  [issue #362](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/362)）。
+- なし（mac の保存が必要になる呼び出しは [#362](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/362) で切り分けた）。
 
