@@ -33,6 +33,7 @@
 #include "VWFC/VWObjects/VWDocument.h"
 #include "VWFC/VWObjects/VWLayerObj.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -193,11 +194,14 @@ namespace
 		gSDK->NameUndoEvent(TXString(name.c_str()));
 	}
 
-	void SuUndo(vwprobe::Report& probe, const std::string& tag, int i, const std::string& state)
+	// 状態は取り消しの**後で**読む（文字列で受けると、呼ぶ側で取り消しの前に読まれてしまう。
+	// e16a6d73a251 の Windows の 1 回目はそれで 1 段ずれて読めた）。
+	void SuUndo(vwprobe::Report& probe, const std::string& tag, int i,
+				const std::function<std::string()>& state)
 	{
 		const short u = gSDK->DoMenuName("Undo", 0);
 		probe.log(tag + ": 取り消し " + std::to_string(i) +
-				  " 回目 DoMenuName=" + std::to_string(u) + SuBuilding() + state);
+				  " 回目 DoMenuName=" + std::to_string(u) + SuBuilding() + state());
 	}
 
 	// 残った記録を閉じる（閉じないとブリッジが次の受け付けを見送る）。
@@ -260,7 +264,7 @@ namespace
 			SuCloseLeftover(probe, tag);
 		}
 		for (int i = 1; i <= 2; ++i)
-			SuUndo(probe, tag, i, SuLayers({a, b}) + SuDrawing());
+			SuUndo(probe, tag, i, [&]() { return SuLayers({a, b}) + SuDrawing(); });
 		SuCloseLeftover(probe, tag);
 	}
 
@@ -304,7 +308,7 @@ namespace
 				SuCloseLeftover(probe, t);
 			}
 			for (int i = 1; i <= 3; ++i)
-				SuUndo(probe, t, i, state());
+				SuUndo(probe, t, i, state);
 			SuCloseLeftover(probe, t);
 		}
 	}
