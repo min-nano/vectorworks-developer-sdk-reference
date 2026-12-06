@@ -62,6 +62,7 @@
 | [File and Folder Identifiers](File%20and%20Folder%20Identifiers.md) | [Findings](../Findings/File%20and%20Folder%20Identifiers.md) |
 | [Plug-in Interop](Plug-in%20Interop.md) | [Findings](../Findings/Plug-in%20Interop.md) |
 | [Plug-in Modules](Plug-in%20Modules.md) | [Findings](../Findings/Plug-in%20Modules.md) |
+| [Preferences](Preferences.md) | [Findings](../Findings/Preferences.md) |
 | [Documents](Documents.md) | [Findings](../Findings/Documents.md) |
 | [Script Execution](Script%20Execution.md) | [Findings](../Findings/Script%20Execution.md) |
 | [PDF Export](PDF%20Export.md) | [Findings](../Findings/PDF%20Export.md) |
