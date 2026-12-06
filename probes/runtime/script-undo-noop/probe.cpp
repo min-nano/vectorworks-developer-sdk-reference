@@ -15,8 +15,8 @@
 //	       E1 print だけ / E2 構文エラー / E3 vs.* の失敗だけ（名前の無い GetObject）/
 //	       E4 実行時エラー / E5 print だけを EndAndRemoveUndoEvent で閉じる（比べる相手）/
 //	       E6 print だけを、記録を開かずに走らせる（比べる相手）
-//	  M  既にある図形を変えるスクリプト。下ごしらえ（レイヤ su-M と矩形 su-r1〜su-r5・クラス su-cls）を
-//	     1 段で作ってから、変更を 1 つずつ走らせて閉じ、取り消しを 1 回掛けて元に戻るかを読む。
+//	  M  既にある図形を変えるスクリプト。変更ごとに専用の下ごしらえ（レイヤと矩形）を 1 段で作り、
+//	     変更を走らせて閉じ、取り消しを 3 回掛けて、どの回で何が戻るかを読む。
 //	     各変更は「記録を開く」（M1〜M5）と「記録を開かない」（M1n〜M5n）の 2 通り。
 //	       M1 HMove / M2 SetName / M3 SetClass / M4 DelObject / M5 SetLW
 //
@@ -187,14 +187,6 @@ namespace
 			   " lw=" + std::to_string(gSDK->GetLineWeight(h)) + "]";
 	}
 
-	std::string SuRects()
-	{
-		std::string out;
-		for (const char* n : {"su-r1", "su-r2", "su-r2x", "su-r3", "su-r4", "su-r5"})
-			out += SuRect(n);
-		return out;
-	}
-
 	void SuOpen(const std::string& name)
 	{
 		gSDK->SetUndoMethod(kUndoSwapObjects);
@@ -272,18 +264,36 @@ namespace
 		SuCloseLeftover(probe, tag);
 	}
 
+	// 変更 1 つを、専用の下ごしらえ（レイヤ su-<t> と矩形 su-<t>-r を作る 1 段）の上で走らせ、
+	// 取り消しを 3 回掛ける。空の段が上に積まれたなら 2 回目で変更が戻り、変更が記録されて
+	// いないなら 2 回目で下ごしらえ（レイヤ）が消える。user は "{R}" を矩形の名前に置き換える。
 	void SuModify(vwprobe::Report& probe, IPythonScriptEnginePtr& py, const std::string& tag,
 				  const std::string& title, const std::string& user)
 	{
 		for (bool open : {true, false})
 		{
 			const std::string t = open ? tag : tag + "n";
+			const std::string layer = "su-" + t;
+			const std::string rect = layer + "-r";
+			std::string src = user;
+			for (std::size_t at = src.find("{R}"); at != std::string::npos; at = src.find("{R}"))
+				src.replace(at, 3, rect);
 			probe.log("---- " + t + " " + title + (open ? "（記録を開く）" : "（記録を開かない）"));
-			probe.log(t + ": 前" + SuBuilding() + SuRects() + SuDrawing());
+			SuOpen("su setup " + t);
+			SuRun(probe, py, t + " 下ごしらえ",
+				  "import vs\nvs.Layer('" + layer +
+					  "')\nvs.Rect(20, 0, 30, 10)\n"
+					  "h = vs.LNewObj()\nvs.SetName(h, '" +
+					  rect + "')\nvs.SetLW(h, 10)\n");
+			const Boolean setupEnded = gSDK->EndUndoEvent();
+			auto state = [&]()
+			{ return SuRect(rect) + SuRect(rect + "x") + SuLayers({layer}) + SuDrawing(); };
+			probe.log(t + ": 下ごしらえ EndUndoEvent=" + SuFlag(setupEnded) + SuBuilding() +
+					  state());
 			if (open)
 				SuOpen("su " + t);
-			SuRun(probe, py, t, user);
-			probe.log(t + ": 走らせた後" + SuBuilding() + SuRects());
+			SuRun(probe, py, t, src);
+			probe.log(t + ": 走らせた後" + SuBuilding() + state());
 			if (open)
 			{
 				const Boolean ended = gSDK->EndUndoEvent();
@@ -293,7 +303,8 @@ namespace
 			{
 				SuCloseLeftover(probe, t);
 			}
-			SuUndo(probe, t, 1, SuRects() + SuLayers({"su-M"}) + SuDrawing());
+			for (int i = 1; i <= 3; ++i)
+				SuUndo(probe, t, i, state());
 			SuCloseLeftover(probe, t);
 		}
 	}
@@ -322,32 +333,19 @@ VW_PROBE("script-undo-noop", "何も作らないスクリプトの取り消し",
 	SuEmpty(probe, py, "E6", "print だけを記録を開かずに走らせる", printOnly, SuClose::NotOpened);
 
 	// ---- M: 既にある図形を変えるスクリプト -------------------------------------
-	probe.log("---- M0 下ごしらえ（1 段）");
-	SuOpen("su M0");
-	SuRun(probe, py, "M0",
-		  "import vs\n"
-		  "vs.Layer('su-M')\n"
-		  "vs.NameClass('su-cls')\n"
-		  "vs.NameClass('None')\n"
-		  "for i in range(1, 6):\n"
-		  "    vs.Rect(i * 20, 0, i * 20 + 10, 10)\n"
-		  "    h = vs.LNewObj()\n"
-		  "    vs.SetName(h, 'su-r%d' % i)\n"
-		  "    vs.SetLW(h, 10)\n");
-	{
-		const Boolean ended = gSDK->EndUndoEvent();
-		probe.log("M0: EndUndoEvent=" + SuFlag(ended) + SuBuilding() + SuRects() + SuDrawing());
-	}
-	SuModify(probe, py, "M1", "HMove（su-r1 を 100 右へ）",
-			 "import vs\nvs.HMove(vs.GetObject('su-r1'), 100, 0)\n");
-	SuModify(probe, py, "M2", "SetName（su-r2 を su-r2x へ）",
-			 "import vs\nvs.SetName(vs.GetObject('su-r2'), 'su-r2x')\n");
-	SuModify(probe, py, "M3", "SetClass（su-r3 を su-cls へ）",
-			 "import vs\nvs.SetClass(vs.GetObject('su-r3'), 'su-cls')\n");
-	SuModify(probe, py, "M4", "DelObject（su-r4）",
-			 "import vs\nvs.DelObject(vs.GetObject('su-r4'))\n");
-	SuModify(probe, py, "M5", "SetLW（su-r5 を 50 へ）",
-			 "import vs\nvs.SetLW(vs.GetObject('su-r5'), 50)\n");
+	// ---- M: 既にある図形を変えるスクリプト -------------------------------------
+	// クラス su-cls は M3 の行き先。先に 1 段で作っておく。
+	SuOpen("su classes");
+	SuRun(probe, py, "M0", "import vs\nvs.NameClass('su-cls')\nvs.NameClass('None')\n");
+	probe.log("M0: EndUndoEvent=" + SuFlag(gSDK->EndUndoEvent()) + SuBuilding());
+	SuModify(probe, py, "M1", "HMove（100 右へ）",
+			 "import vs\nvs.HMove(vs.GetObject('{R}'), 100, 0)\n");
+	SuModify(probe, py, "M2", "SetName（末尾に x）",
+			 "import vs\nvs.SetName(vs.GetObject('{R}'), '{R}x')\n");
+	SuModify(probe, py, "M3", "SetClass（su-cls へ）",
+			 "import vs\nvs.SetClass(vs.GetObject('{R}'), 'su-cls')\n");
+	SuModify(probe, py, "M4", "DelObject", "import vs\nvs.DelObject(vs.GetObject('{R}'))\n");
+	SuModify(probe, py, "M5", "SetLW（50 へ）", "import vs\nvs.SetLW(vs.GetObject('{R}'), 50)\n");
 
-	probe.log("終わり" + SuBuilding() + SuRects() + SuDrawing());
+	probe.log("終わり" + SuBuilding() + SuDrawing());
 }
