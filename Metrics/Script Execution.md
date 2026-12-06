@@ -115,6 +115,55 @@
 
 - 取り消しは `DoMenuName("Undo", 0)`（戻り値 0）。
 
+## 何も作らないスクリプト・既存の図形を変えるスクリプトの取り消し（E・M）
+
+[#359](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/359)。プローブ `script-undo-noop`（PR #364。役目を終えたので消してある）を、
+`vw_run_probe` で新規の空図面に走らせた。2026-12-06。
+
+| OS | 本体のビルド ID | 所要 | 備考 |
+| --- | --- | --- | --- |
+| Windows（VW 2026。上の「Windows（VW 2026）」と同じ VM） | `e16a6d73a251` | 2.11 s | M は取り消し 1 回。取り消しの後の状態を**取り消しの前に**読んでいた（下記） |
+| macOS（VW 2026。UTM の仮想マシン） | `fc557609d94b` | 1.20 s | 取り消しの後で読むように直した版。M は変更ごとに下ごしらえを作り、取り消し 3 回 |
+
+手順:
+
+- 包みは上の W と同じ形（`compile` / `exec` を Python の中で行い、例外を捕まえて `SURESULT {…}` を `print`）。
+  `ScriptContext_Begin` → `ScriptContext_RunEx`。
+- 記録を開くときは `SetUndoMethod(kUndoSwapObjects)` → `NameUndoEvent`。取り消しは `DoMenuName("Undo", 0)`（戻り値はどれも 0）。
+- 状態は、レイヤの名前の一覧（`GetDrawingHeaderFristMember` から辿る）・各レイヤの図形の数・名前で引いた矩形
+  （`GetNamedObject`）の外接の左端・クラス・線の太さ。
+- **E**: 「利用者の操作」として、レイヤ `su-Ex-a`、続けて `su-Ex-b` を作るスクリプトを 1 段ずつ（記録を開いて走らせ
+  `EndUndoEvent`）積み、それから何も作らないスクリプトを走らせて閉じ、取り消しを 2 回掛けた。
+
+| 節 | スクリプト | 閉じ方 | 走らせた後 |
+| --- | --- | --- | --- |
+| E1 | `print('hello')` | 記録を開いて `EndUndoEvent` | building=yes |
+| E2 | `print('x'`（構文エラー。包みが `syntax` を返す） | 同じ | building=yes |
+| E3 | `vs.GetObject('su-no-such-object')`（`0` が返る） | 同じ | building=yes |
+| E4 | `y = x / 0`（`ZeroDivisionError`） | 同じ | building=yes |
+| E5 | `print('hello')` | 記録を開いて `EndAndRemoveUndoEvent` | building=yes |
+| E6 | `print('hello')` | 記録を開かない | **building=no** |
+
+- mac: E1〜E6 のすべてで、**取り消し 1 回目で `su-Ex-b` が消え、2 回目で `su-Ex-a` が消えた**。
+- Windows: E1〜E6 のすべてで、ログの「取り消し 1 回目」の行は b 有、「2 回目」の行は b 無・a 有、次の節の頭では
+  a も無かった（Windows の版は、取り消しの後の状態を `DoMenuName` を呼ぶ前に読んでいた。各行は 1 つ前の取り消しの
+  後の状態にあたる）。レイヤの数は 3 → 2 → 1（`レイヤ-1` だけ）で、残ったレイヤの図形の数は 2 のまま。
+
+- **M**（mac）: 変更ごとに、レイヤ `su-<節>` と矩形 `su-<節>-r`（線の太さ 10）を作る下ごしらえを 1 段で積み、変更する
+  スクリプトを走らせて閉じ、取り消しを 3 回掛けた。クラス `su-cls` は先に 1 段で作った。
+  節は M1 `vs.HMove(h, 100, 0)`・M2 `vs.SetName(h, '<名前>x')`・M3 `vs.SetClass(h, 'su-cls')`・M4 `vs.DelObject(h)`・
+  M5 `vs.SetLW(h, 50)`。それぞれ記録を開く（M1〜M5）と開かない（M1n〜M5n）。
+  - 10 通りのすべてで、**取り消し 1 回目で変更が戻り、2 回目で下ごしらえ（レイヤと矩形）が消え、3 回目は
+    この節のものに変化が無かった**。
+  - 記録を開かない節は、走らせた後 `building=yes` で、プローブが `EndUndoEvent` で閉じた。
+  - 戻った値: 左端 120 → 20・クラス `su-cls` → `一般`（`None` の表示名。M1 の下ごしらえだけ `None` と読めた）・
+    線の太さ 50 → 10・名前 `…x` → 元の名前・消した矩形が戻った。
+  - M4・M4n は、`vs.DelObject` の後のレイヤの図形の数が下ごしらえの 2 から **3** に増えて読め、取り消し 1 回目で 2 に戻った
+    （矩形は名前で引けなくなっていた）。
+- **M**（Windows。下ごしらえは 5 つの矩形を 1 段で作り、各変更の後に取り消し 1 回）: 10 通りのすべてで、次の節の頭
+  （取り消しの後）では矩形が下ごしらえの値に戻っていた（左端 20・名前 `su-r2`・クラス `None`・`su-r4` 有・線の太さ 10）。
+  最後の状態は下ごしらえと同じで、レイヤ `su-M` の図形は 6 のまま。記録を開かない節は走らせた後 `building=yes`。
+
 ## 対象の図面（D01）
 
 4 回目。ブリッジが開いた新規の図面を A とし、プローブの中で `OpenDocumentPath(nullptr, false)` で
