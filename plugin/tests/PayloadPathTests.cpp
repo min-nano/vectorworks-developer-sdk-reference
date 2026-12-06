@@ -46,6 +46,12 @@ int main()
 	checkEq(FileNameFor("main"), "VwSdkProbesPayload-main.vwpayload", "本体のファイル名（main）");
 	checkEq(FileNameFor("pr12"), "VwSdkProbesPayload-pr12.vwpayload", "本体のファイル名（PR）");
 	checkEq(CatalogFileName(), "VwSdkProbes.probes.txt", "カタログのファイル名");
+	// 本体とカタログは殻の隣のフォルダ 1 つにまとめる（`vw2026 install --live` の live.paths。
+	// scripts/probe-vw2026.sh・plugin/CMakeLists.txt・vw-probes-update.* と同じ綴り）。
+	checkEq(InPayloadDir("P.vwpayload", '/'), "VwSdkProbesPayloads/P.vwpayload",
+			"mac: 本体はフォルダの中");
+	checkEq(InPayloadDir("VwSdkProbes.probes.txt", '\\'),
+			"VwSdkProbesPayloads\\VwSdkProbes.probes.txt", "win: カタログもフォルダの中");
 
 	// --- macOS: **バンドルの中ではなく隣** -----------------------------------
 	// 中に置くと、本体を差し替えるたびに殻の署名（リソースまで封をする）が壊れる。

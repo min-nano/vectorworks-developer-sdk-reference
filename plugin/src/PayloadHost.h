@@ -64,6 +64,23 @@ namespace vwprobe
 			return "VwSdkProbes.probes.txt";
 		}
 
+		// 本体とカタログを入れるフォルダ（殻の隣）。**ビルドごとに変わるものをこの 1 つに
+		// まとめる**のは、コマンドラインプラグインの `vw2026 install --live` が、Vectorworks を
+		// 動かしたままマニフェストの `live.paths` に並べたパスだけを差し替えるため
+		// （scripts/probe-vw2026.sh）。`live.paths` は版をまたいで同じ顔ぶれでなければ
+		// ならないが、本体は群（open な PR）ごとに増減する——フォルダ 1 つにしておけば、
+		// 群が変わってもパスは変わらない。
+		inline std::string PayloadDirName()
+		{
+			return "VwSdkProbesPayloads";
+		}
+
+		// 殻の隣から見た、本体・カタログの相対パス（"VwSdkProbesPayloads/<fileName>"）。
+		inline std::string InPayloadDir(const std::string& fileName, char separator)
+		{
+			return PayloadDirName() + separator + fileName;
+		}
+
 		// macOS: .../<Plug-Ins>/VwSdkProbes.vwlibrary/Contents/MacOS/VwSdkProbes
 		//     → .../<Plug-Ins>/<fileName>
 		//
@@ -246,9 +263,12 @@ namespace vwprobe
 	// 自分（Vectorworks が読み込んだ殻）のバイナリの絶対パス。
 	std::string OwnModulePath();
 
-	// 殻の隣に置かれたファイルの絶対パス（本体・カタログ）。見つからなければ空。
-	// **本体もカタログも殻の隣**にある（バンドルの中ではない。上記）。
+	// 殻の隣に置かれたファイルの絶対パス。見つからなければ空。
+	// **殻の隣**であって、バンドルの中ではない（上記）。
 	std::string SiblingFilePath(const std::string& fileName);
+
+	// 本体・カタログの絶対パス（殻の隣の payload::PayloadDirName() の中）。見つからなければ空。
+	std::string PayloadFilePath(const std::string& fileName);
 
 	// 一時ディレクトリと、このプラットフォームのパス区切り。
 	std::string TempDirectory();

@@ -27,12 +27,11 @@
 # 展開の手間が増えるだけで、得られるのは数百 KB の節約でしかない。
 #
 # **本体は 1 本ではなく「群ごとに 1 本」**（main のプローブが 1 本、PR のプローブが PR
-# ごとに 1 本。VwSdkProbesPayload-<群>.vwpayload）。入れ替えでは
-#   * zip に入っている .vwpayload を**全部**置き、
-#   * 前の版にあって今度の版に無い .vwpayload を**消す**（消さないと、ビルドが落ちた
-#     PR のプローブが古いまま残り、カタログに無いのにファイルだけある状態になる）、
-#   * カタログ（VwSdkProbes.probes.txt）を置き換える
-# の 3 つを行う。カタログが「いま入っているビルド」の真実（build= を読む）。
+# ごとに 1 本。VwSdkProbesPayload-<群>.vwpayload）。本体とカタログ（VwSdkProbes.probes.txt）は
+# 殻の隣のフォルダ VwSdkProbesPayloads/ にまとまっていて、入れ替えでは**このフォルダを
+# まるごと**置き換える（前の版にあって今度の版に無い本体も一緒に消える——残すと、ビルドが
+# 落ちた PR のプローブが古いまま残り、カタログに無いのにファイルだけある状態になる）。
+# カタログが「いま入っているビルド」の真実（build= を読む）。
 #
 # 【なぜ 2 通りの入れ替えがあるか】このプラグインは「殻（Vectorworks が起動時に読み込む
 # モジュール）」と「本体（殻が自分で読み込む .vwpayload）」に割れている。**本体だけなら
@@ -42,7 +41,7 @@
 #
 # 【ID の出どころ】
 #   公開側   … リリース本文の隠しメタデータ（<!-- vw-probes … -->）の build= と shell=
-#   入っている側 … 本体はカタログ VwSdkProbes.probes.txt の build=
+#   入っている側 … 本体はカタログ VwSdkProbesPayloads/VwSdkProbes.probes.txt の build=
 #                  殻はバンドルの Info.plist の VWShellId
 #
 # 【API が使えないときの逃げ道】q は最初に GitHub の API（api.github.com）を叩くが、
@@ -80,6 +79,8 @@ VW_INFO="${VW_NAME}.release-info.txt"
 # plugin/src/PayloadHost.h の payload::FileNameFor / CatalogFileName と対。
 VW_PAYLOAD_PREFIX="VwSdkProbesPayload-"
 VW_CATALOG="VwSdkProbes.probes.txt"
+# 本体とカタログを入れるフォルダ（殻の隣）。plugin/src/PayloadHost.h の payload::PayloadDirName と対。
+VW_PAYLOAD_DIR="VwSdkProbesPayloads"
 
 # ---------------------------------------------------------------------------
 # 取得の下請け。JSON は plutil で読む（macOS に最初から入っていて JSON を解せる）。
@@ -206,7 +207,7 @@ download() {
 # 出どころはカタログ 1 枚——本体は群ごとに分かれているが、**どれも同じビルドから出る**
 # ので、ビルド ID はカタログが持っていれば足りる（plugin/cmake/ProbeCatalog.cmake）。
 installed_build() {
-	local info="$VW_PLUGINS_DIR/$VW_CATALOG"
+	local info="$VW_PLUGINS_DIR/$VW_PAYLOAD_DIR/$VW_CATALOG"
 	if [ -f "$info" ]; then
 		local v
 		v="$(sed -n 's/^build=//p' "$info" | head -n 1)"
@@ -250,42 +251,38 @@ install_one() {
 	mv "$dst.new" "$dst"
 }
 
-# install_payloads <展開先>: **本体一式**（群ごとの .vwpayload）とカタログを入れ替える。
-# 新しい版に無い本体は消す——残すと、カタログに載っていないファイルだけが古いまま
-# 居座る（実機で「消したはずの PR のプローブが動く」の元になる）。
+# install_payloads <展開先>: **本体一式**（群ごとの .vwpayload）とカタログが入ったフォルダ
+# （VwSdkProbesPayloads/）を、まるごと入れ替える。フォルダごと置き換えるので、新しい版に
+# 無い本体も一緒に消える——残すと、カタログに載っていないファイルだけが古いまま居座る
+# （実機で「消したはずの PR のプローブが動く」の元になる）。本体とカタログが別々の版に
+# なる瞬間も無い。
 install_payloads() {
-	local work="$1" f name
+	local work="$1" src f
+	src="$work/$VW_PAYLOAD_DIR"
+	if [ ! -d "$src" ]; then
+		echo "$VW_PAYLOAD_DIR が zip 内に見つかりません。"
+		return 1
+	fi
 	mkdir -p "$VW_PLUGINS_DIR"
 
-	# まず新しいものを置く（1 本でも失敗したら、そこで止めて理由を返す）。
-	for f in "$work/$VW_PAYLOAD_PREFIX"*.vwpayload; do
+	for f in "$src/$VW_PAYLOAD_PREFIX"*.vwpayload; do
 		[ -e "$f" ] || continue
 		sanitize "$f"
-		name="$(basename "$f")"
-		if ! install_one "$f" "$VW_PLUGINS_DIR/$name"; then
-			echo "本体（${name}）のコピーに失敗しました。"
-			return 1
-		fi
 	done
-
-	# **カタログは本体の後**。先に置くと、本体のコピーが途中で落ちたときに
-	# 「カタログには載っているのにファイルが無い」状態が残る。
-	if [ -e "$work/$VW_CATALOG" ] && ! install_one "$work/$VW_CATALOG" "$VW_PLUGINS_DIR/$VW_CATALOG"; then
-		echo "カタログのコピーに失敗しました。"
+	if ! install_one "$src" "$VW_PLUGINS_DIR/$VW_PAYLOAD_DIR"; then
+		echo "本体一式（${VW_PAYLOAD_DIR}）のコピーに失敗しました。"
 		return 1
 	fi
 
-	# 今度の版に無い本体を消す。
+	# 前の置き方（本体とカタログが殻の隣に並んでいた頃と、本体が 1 本だった頃）の置き土産を
+	# 片付ける。残すと、古い殻の入れ替えが新しい zip から本体を拾えずに終わった後も、隣に
+	# 古いファイルだけが残る。
 	for f in "$VW_PLUGINS_DIR/$VW_PAYLOAD_PREFIX"*.vwpayload; do
 		[ -e "$f" ] || continue
-		name="$(basename "$f")"
-		if [ ! -e "$work/$name" ]; then
-			rm -rf "$f"
-		fi
+		rm -rf "$f"
 	done
-
-	# 旧版（本体が 1 本だった頃）の置き土産も片付ける。
-	rm -f "$VW_PLUGINS_DIR/VwSdkProbesPayload.vwpayload" \
+	rm -f "$VW_PLUGINS_DIR/$VW_CATALOG" \
+		"$VW_PLUGINS_DIR/VwSdkProbesPayload.vwpayload" \
 		"$VW_PLUGINS_DIR/VwSdkProbesPayload.build-info.txt"
 	return 0
 }
@@ -425,9 +422,9 @@ mode_do_install_payload() {
 		echo "error=アーカイブの展開に失敗しました。"
 		return 0
 	fi
-	if [ ! -e "$work/$VW_CATALOG" ]; then
+	if [ ! -e "$work/$VW_PAYLOAD_DIR/$VW_CATALOG" ]; then
 		rm -rf "$tmp" "$work"
-		echo "error=$VW_CATALOG が zip 内に見つかりません。"
+		echo "error=$VW_PAYLOAD_DIR/$VW_CATALOG が zip 内に見つかりません。"
 		return 0
 	fi
 

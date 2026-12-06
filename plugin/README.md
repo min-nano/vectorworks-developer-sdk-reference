@@ -76,8 +76,8 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
    入るので衝突しない（ピッカーには出所付きで 2 行並ぶ——**それが見たい**）。
 
 3. **カタログ（索引）で一覧を出す。** 「どの本体に何が入っているか」は
-   `VwSdkProbes.probes.txt`（殻の隣のテキスト）に書いてある。殻はこれだけを読んで
-   ピッカーを組み、**選ばれた群の本体だけ**を読み込む
+   `VwSdkProbesPayloads/VwSdkProbes.probes.txt`（殻の隣のフォルダのテキスト）に書いて
+   ある。殻はこれだけを読んでピッカーを組み、**選ばれた群の本体だけ**を読み込む
    （[`src/PayloadCatalog.h`](src/PayloadCatalog.h) が読み手、
    [`cmake/ProbeCatalog.cmake`](cmake/ProbeCatalog.cmake) が書き手）。
    表示名と概要は `VW_PROBE` の引数から**ビルドのときに**読み出して載せる。
@@ -139,9 +139,9 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
 
        ```sh
        chmod +x VwSdkProbes.vwlibrary/Contents/MacOS/VwSdkProbes
-       xattr -dr com.apple.quarantine VwSdkProbes.vwlibrary VwSdkProbesPayload-*.vwpayload
+       xattr -dr com.apple.quarantine VwSdkProbes.vwlibrary VwSdkProbesPayloads
        codesign --force --deep --sign - VwSdkProbes.vwlibrary
-       for p in VwSdkProbesPayload-*.vwpayload; do codesign --force --sign - "$p"; done
+       for p in VwSdkProbesPayloads/VwSdkProbesPayload-*.vwpayload; do codesign --force --sign - "$p"; done
        ```
    - 転がりタグ `probes` は**最後に公開したビルド**を指す。プローブを持つ PR が複数
      動いていると、後から push した方で置き換わる（何が入っているかはリリースノートの
@@ -168,32 +168,33 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
    （**起動時には確認しない**）。
    置き場所は Vectorworks 2026 の**ユーザフォルダ**内の `Plug-Ins`
    ディレクトリ（Vectorworks ▸ 環境設定 ▸ *ユーザフォルダ* から辿れる）。
-   **zip の中身はすべて同じフォルダへ置く**——プラグインと本体（`.vwpayload`）は
-   隣同士でなければならない（下記「殻と本体」）。
-   - **macOS**: `VwSdkProbes.vwlibrary` バンドルと、その隣に
-     `VwSdkProbesPayload-<群>.vwpayload`（**群の数だけある**）＋ カタログ
-     `VwSdkProbes.probes.txt`。ローカルディスクへ置き（iCloud Drive は不可）、
+   **zip の中身はすべて同じフォルダへ置く**——プラグインと、本体（`.vwpayload`）と
+   カタログを入れたフォルダ `VwSdkProbesPayloads/` は隣同士でなければならない（下記「殻と本体」）。
+   - **macOS**: `VwSdkProbes.vwlibrary` バンドルと、その隣にフォルダ
+     `VwSdkProbesPayloads/`（中に `VwSdkProbesPayload-<群>.vwpayload`（**群の数だけある**）＋
+     カタログ `VwSdkProbes.probes.txt`）。ローカルディスクへ置き（iCloud Drive は不可）、
      隔離フラグを外す:
-     `xattr -dr com.apple.quarantine VwSdkProbes.vwlibrary VwSdkProbesPayload-*.vwpayload`。
+     `xattr -dr com.apple.quarantine VwSdkProbes.vwlibrary VwSdkProbesPayloads`。
      CI ビルドは**アドホック署名済み**（Apple Silicon がロードするのに必須。Developer ID
      署名ではない）だが、「壊れている」と言われたら
      `codesign --force --deep --sign - VwSdkProbes.vwlibrary` と
-     `codesign --force --sign - VwSdkProbesPayload-<群>.vwpayload` で署名し直す。
-   - **Windows**: `VwSdkProbes.vlb` / `VwSdkProbes.vwr` / `VwSdkProbes.probes.txt` /
-     `VwSdkProbesPayload-<群>.vwpayload` / `vw-probes-*.ps1` を**同じフォルダへ一緒に**
+     `codesign --force --sign - VwSdkProbesPayloads/VwSdkProbesPayload-<群>.vwpayload` で署名し直す。
+   - **Windows**: `VwSdkProbes.vlb` / `VwSdkProbes.vwr` / `VwSdkProbes.build-info.txt` /
+     `vw-probes-*.ps1` / `VwSdkProbesPayloads\` を**同じフォルダへ一緒に**
      置く（`VwSdkProbes.build-info.txt` は殻の素性の控えで、自動アップデートが読む。
      `.ps1` は入れ替えと結果の投稿にプラグインが叩く同梱スクリプト）。
-   - **カタログ（`VwSdkProbes.probes.txt`）を忘れない。** これが無いとピッカーが空に
+   - **`VwSdkProbesPayloads/` を忘れない。** 中のカタログが無いとピッカーが空に
      なる（殻はこれを見て一覧を出す）。
    - **展開と設置で踏む入れ子 2 つ**（[#184](https://github.com/min-nano/vectorworks-developer-sdk-reference/pull/184)
-     で実際に踏んだ）。**置けた形は「3 種が Plug-Ins の直下に横に並ぶ」**で、
+     で実際に踏んだ）。**置けた形は「2 つが Plug-Ins の直下に横に並ぶ」**で、
      `VwSdkProbes.vwlibrary` というフォルダの中にそれらが入っている状態は誤りである。
 
      ```
      VwSdkProbes.vwlibrary.zip の中身（＝ Plug-Ins へ置く形）
-     ├── VwSdkProbes.vwlibrary/                 ← バンドル（中に Contents/）
-     ├── VwSdkProbes.probes.txt                 ← カタログ
-     └── VwSdkProbesPayload-<群>.vwpayload      ← 群の数だけ
+     ├── VwSdkProbes.vwlibrary/                     ← バンドル（中に Contents/）
+     └── VwSdkProbesPayloads/                       ← 本体とカタログ
+         ├── VwSdkProbes.probes.txt                 ← カタログ
+         └── VwSdkProbesPayload-<群>.vwpayload      ← 群の数だけ
      ```
 
      1. **Finder で開くと容れ物フォルダができる。** アーカイブ名が
@@ -211,11 +212,11 @@ main のワークフローが行う。つまり**まだ open な複数の PR の
      PLUGINS="$HOME/Library/Application Support/Vectorworks/2026/Plug-Ins"
      unzip -o vwlibrary-zip.zip -d vwzip
      unzip -o vwzip/VwSdkProbes.vwlibrary.zip -d vwplugin
-     ls -1 vwplugin                       # 3 種が横に並ぶことを確かめる
-     rm -rf "$PLUGINS/VwSdkProbes.vwlibrary"
+     ls -1 vwplugin                       # 2 つが横に並ぶことを確かめる
+     rm -rf "$PLUGINS/VwSdkProbes.vwlibrary" "$PLUGINS/VwSdkProbesPayloads"
      cp -R vwplugin/* "$PLUGINS"/
      xattr -dr com.apple.quarantine "$PLUGINS/VwSdkProbes.vwlibrary" \
-       "$PLUGINS"/VwSdkProbesPayload-*.vwpayload
+       "$PLUGINS/VwSdkProbesPayloads"
      ls -1 "$PLUGINS" | grep VwSdkProbes  # Plug-Ins の直下に並んだことを確かめる
      ```
    - **殻を入れ替えるときは Vectorworks を終了してから**（読み込み済みのモジュールは
@@ -288,7 +289,7 @@ vw2026 uninstall sdk-probes
 - **ビルドごとのリリースは新しいものから 30 本だけ残す**（`probe-build.yml` の
   「Prune old per-build releases」）。古いタグを指定して戻せるのはその間だけ。
 - **入る場所は `<Plug-Ins>/sdk-probes/`**（フォルダ名はレジストリの名前で決まる）。
-  殻は本体とカタログを自分の隣から探すので、どのフォルダに入っても動く。
+  殻は本体とカタログを自分の隣の `VwSdkProbesPayloads/` から探すので、どのフォルダに入っても動く。
   **手で入れた `VwSdkProbes` が Plug-Ins の直下に残っていれば、先に消す**——二重に
   入れないのは利用者の責任（CLI は同名のフォルダへの上書きしか防がない）。
 - **zip の形は CLI の規則に合わせて公開の前に確かめる**（直下にモジュールが丁度 1 つ・
@@ -297,10 +298,18 @@ vw2026 uninstall sdk-probes
 - **ターゲットは `macos-arm64` と `windows-x64` だけ**（mac の殻は arm64 のみでビルドして
   いる）。Intel の Mac では CLI が「この環境には非対応」で止まる。フックは持たない
   （フォルダの外に何も置かない）。
-- **CLI の更新は Vectorworks を止めて行う**（`vw2026 install` は動いている Vectorworks の
-  プラグインを置き換えない）。だから**プローブだけの入れ替えに再起動が要らない道は、
-  当面は自前のアップデータ**（ピッカーの先頭項目・ブリッジの `vw_update`）**のまま残す**
-  ——CLI の側で動かしたままの入れ替えを設計中で、それが入るまでは併用する。
+- **プローブだけが変わった版は、Vectorworks を動かしたまま `vw2026 install sdk-probes@latest --live`
+  で入れ替えられる**（コマンドラインプラグインの
+  [動作中の差し替え](https://github.com/min-nano/vectorworks-plugin-command-line-interface/blob/main/docs/registry.md#動作中の差し替えlive)。
+  `--live` を持つ版の CLI が要る）。マニフェストのターゲットごとの `live` に、殻の ID（`shell`）と、
+  ビルドごとに変わるもの（`paths`。本体とカタログのフォルダ `VwSdkProbesPayloads`、Windows は加えて
+  `VwSdkProbes.build-info.txt`）を書いてある（[`scripts/probe-vw2026.sh`](../scripts/probe-vw2026.sh)）。
+  CLI は入っている版と殻の ID が同じときだけ `paths` を差し替え、違えば `vectorworks_running`
+  で断る（そのときは Vectorworks を終了してから `--live` 無しで入れる）。
+  - 本体とカタログを 1 つのフォルダにまとめてあるのはこのため——`paths` は版をまたいで同じ
+    顔ぶれでなければならないが、本体は群（open な PR）ごとに増減する。
+  - 新しい本体を読み込むのは、次にメニューでプローブを選んだとき（自前のアップデータと同じ）。
+- **自前のアップデータ**（ピッカーの先頭項目・ブリッジの `vw_update`）**も残してある**。
   CLI の提供側への要件には「独自のアップデータと併用しない」があり、これはそれを
   承知の上での過渡期の扱いである。
   - 併用したときの食い違いは 1 つだけ: 自前のアップデータで入れ替えても、CLI の
@@ -600,7 +609,7 @@ Claude Code ──MCP(stdio)──▶ plugin/mcp/vw-mcp-server.py ──ファ�
 その場で取り込めば足りる。
 
 押すと、同梱スクリプトがリリースの zip を落として展開し、macOS なら隔離フラグを外して
-アドホック署名をかけ直し、**いま読み込まれているバンドルの隣へ**差し替える（既定パスの
+アドホック署名をかけ直し、**いま読み込まれている殻の隣へ**差し替える（既定パスの
 決め打ちではないので、ユーザフォルダを変えていても正しい場所に入る）。
 
 **そこから先は、何が変わったかで分かれる。**
@@ -609,13 +618,20 @@ Claude Code ──MCP(stdio)──▶ plugin/mcp/vw-mcp-server.py ──ファ�
 
 | 変わったもの | 置き換えるもの | 締め |
 | --- | --- | --- |
-| プローブだけ（ふつうはこちら） | 本体（`.vwpayload`）だけ | **何も尋ねない。** メニューから入れ替えたときは**そのままピッカーへ戻る**（一覧を読み直すので、入れ替えたプローブがその場で選べる） |
+| プローブだけ（ふつうはこちら） | 本体とカタログのフォルダ（`VwSdkProbesPayloads/`）だけ | **何も尋ねない。** メニューから入れ替えたときは**そのままピッカーへ戻る**（一覧を読み直すので、入れ替えたプローブがその場で選べる） |
 | 殻まで | まるごと | 「再起動しますか？」——押せば Vectorworks が終了して自動で起動し直す（開いている書類は保存を確認する）。**ピッカーへは戻らない**（再起動するまで動いているのは古い殻なので、新しい本体と組み合わせない） |
 
 zip を「まるごと用」と「本体だけ用」に分けていないのは、**人が手で入れるときの展開の手間を
 増やさないため**。分けて節約できるのは数百 KB でしかない。
 
 どちらになるかは押す前のダイアログに出る。判断は**殻の ID の一致**で行う（上記「殻と本体」）。
+
+**本体とカタログをフォルダ `VwSdkProbesPayloads/` へ移した版へ、それより前の殻から入れ替えるとき
+だけは 2 回かかる。** 入れ替えを行うのは常に「いま入っている＝古い」殻の同梱スクリプトで、
+それは殻の隣に並んだ本体とカタログしか拾わない。だから 1 回目（殻まで・再起動）の後は
+カタログが無くピッカーが空になるが、入っているビルドが分からないので先頭項目は「新しいものが
+ある」と出る。もう一度選べば、新しい殻のスクリプトがフォルダを置く（殻は同じなので再起動は
+要らない）。`vw2026 install` で入れているなら、フォルダ全体を置き換えるので 1 回で済む。
 
 確認をメニュー（ピッカー）に置いてあるのは、**Vectorworks を動かしたままビルドを頼んだ
 とき、その場で取り込める**ようにするため。入れ替えを選ぶのは、たいてい新しいプローブを
@@ -722,13 +738,13 @@ pr=<番号>:<その PR の head の full sha>   … 同居させる PR のぶん
 ```
 Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・更新）      … 起動時に 1 度きり
    VwSdkProbes.vwlibrary      │
-   VwSdkProbes.vlb            ├─ 読む ─▶ カタログ VwSdkProbes.probes.txt  … メニューを開くたび
-                              │            （どの本体に何が入っているかの索引）
+   VwSdkProbes.vlb            ├─ 読む ─▶ カタログ VwSdkProbesPayloads/VwSdkProbes.probes.txt
+                              │            （どの本体に何が入っているかの索引）  … メニューを開くたび
                               │
                               └─ dlopen / LoadLibrary ─▶ 本体（プローブ）  … **選ばれた 1 本だけ**
-                                   VwSdkProbesPayload-main.vwpayload
-                                   VwSdkProbesPayload-pr12.vwpayload
-                                   VwSdkProbesPayload-pr15.vwpayload
+                                   VwSdkProbesPayloads/VwSdkProbesPayload-main.vwpayload
+                                   VwSdkProbesPayloads/VwSdkProbesPayload-pr12.vwpayload
+                                   VwSdkProbesPayloads/VwSdkProbesPayload-pr15.vwpayload
 ```
 
 **Vectorworks は本体（`.vwpayload`）の存在を知らない。** 読み込むのは殻で、しかも
@@ -761,15 +777,20 @@ Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・�
   読む（[`src/PayloadHost.h`](src/PayloadHost.h)）。Windows は読み込み中の DLL を
   置き換えられないので、直接読むと**入れ替えられなくなる**＝この仕組みが死ぬ。
 - **カタログと本体は同じビルドから出す。** 索引（`VwSdkProbes.probes.txt`）だけ新しい・
-  本体だけ古い、が起こると「選んだプローブがその本体に無い」になる。入れ替えは
-  **本体 → カタログの順**に置き（途中で落ちても索引が先走らない）、殻は走らせる前に
-  「選んだ id がその本体にあるか」を確かめてから呼ぶ。
+  本体だけ古い、が起こると「選んだプローブがその本体に無い」になる。両方を
+  **1 つのフォルダ（`VwSdkProbesPayloads/`）に入れて、フォルダごと置き換える**（索引だけが
+  先走らない）。殻は走らせる前に「選んだ id がその本体にあるか」を確かめてから呼ぶ。
 - **群の名前はファイル名になる**（`VwSdkProbesPayload-<群>.vwpayload`）。書き手
   （[`cmake/ProbeCatalog.cmake`](cmake/ProbeCatalog.cmake)）と読み手
   （[`src/PayloadHost.h`](src/PayloadHost.h) の `payload::FileNameFor`）で綴りが
   ずれると、実機では「※本体なし」としか出ない。単体テストで両側から押さえてある。
-- **本体はバンドルの中に置かない**（mac も殻の隣）。バンドルの署名はリソースまで封を
+- **本体はバンドルの中に置かない**（mac も殻の隣のフォルダ）。バンドルの署名はリソースまで封を
   するので、中のファイルを差し替えると署名が壊れる。
+- **ビルドごとに変わるものは `VwSdkProbesPayloads/` の中だけに置く**（Windows の殻の素性の控え
+  `VwSdkProbes.build-info.txt` を除く）。`vw2026 install --live` は、殻の ID が同じ版どうしで
+  このフォルダ（と Windows の控え）だけを差し替えるので、ほかに版ごとに変わるものを殻の隣へ
+  足すと、それが古いまま残る（足すなら殻の ID に入るようにするか、`scripts/probe-vw2026.sh` の
+  `live_paths` に足す）。
 - **殻の記憶域を本体に持たせない。** 境界を越えて渡した構造体（`VwPayloadHost`）は
   **受け取った側がその場で写す**（[`src/PayloadHostHolder.h`](src/PayloadHostHolder.h)）。
   ここを落として**実機で Vectorworks ごと落とした**——殻がそれを `load()` のローカルに
@@ -791,7 +812,7 @@ Vectorworks ──読み込む──▶ 殻（メニュー・ダイアログ・�
   取りに行くので、上書きすると版の合わないプラグインへ入れ替わってしまう。成果物だけを作り、
   待ち行列も 2026 と分けてある（`.github/workflows/probe-build.yml`）。
 - **Windows** は成果物 `VwSdkProbes-windows` の中身（`VwSdkProbes.vlb`・`.vwr`・
-  `VwSdkProbes.probes.txt`・`VwSdkProbesPayload-*.vwpayload` など）を、Vectorworks 2025 を
+  `VwSdkProbesPayloads\` など）を、Vectorworks 2025 を
   終了してから `%APPDATA%\Nemetschek\Vectorworks\2025\Plug-ins\` へそのまま置く。
   Python の無い機では MCP サーバが起動しないので、スプール（`%TEMP%\VwSdkProbes-mcp`）へ
   `<id>.req.json`（`{"id":…,"tool":…,"args":…}`）を `.tmp` から rename で置き、
@@ -891,8 +912,8 @@ cd plugin && cmake --preset vw2026 && cmake --build --preset vw2026
   殻の ID が `local` になり、ピッカー先頭の `＊ 新しいプローブビルドを確認して入れ替える…`
   では常に「新しいものがある」と出る。**選ぶと公開版で丸ごと置き換わる**ので、手元のビルドで
   追っている最中は選ばない。また CI のような署名はしていないので、入れて試すときは殻と本体の
-  両方に自分でかける（`codesign --force --deep --sign - VwSdkProbes.vwlibrary` と、各
-  `.vwpayload` に `codesign --force --sign -`。「使い方」の PR の成果物を入れる手順と同じ）。
+  両方に自分でかける（`codesign --force --deep --sign - VwSdkProbes.vwlibrary` と、
+  `VwSdkProbesPayloads/` の各 `.vwpayload` に `codesign --force --sign -`。「使い方」の PR の成果物を入れる手順と同じ）。
 - CMake 3.20 以上で足りる（プリセットはスキーマの `version: 2`）。Xcode が無くても
   Command Line Tools だけでビルドできる（CI は Xcode 16.2 なので、コンパイラの版は違う）。
   Windows は Visual Studio の生成器を使うので、このプリセットは使わない（上の `cmake -S plugin -B build -A x64`）。

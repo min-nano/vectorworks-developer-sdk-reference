@@ -14,8 +14,8 @@ cmake_minimum_required(VERSION 3.20)
 # 成果物（実プラグイン vectorworks-plugin-import-ifc-homeskz と同じ形）:
 #   * macOS   -> "VwSdkProbes.vwlibrary" バンドル（.vwr は Contents/Resources の中）
 #   * Windows -> "VwSdkProbes.vlb"（DLL）＋ 隣に "VwSdkProbes.vwr"
-#   * 両方    -> 隣に "VwSdkProbesPayload-<群>.vwpayload"（本体）と
-#                "VwSdkProbes.probes.txt"（カタログ＝殻が読む索引）
+#   * 両方    -> 隣のフォルダ "VwSdkProbesPayloads/" に "VwSdkProbesPayload-<群>.vwpayload"
+#                （本体）と "VwSdkProbes.probes.txt"（カタログ＝殻が読む索引）
 #
 # ビルド:
 #   macOS:   cmake -S plugin -B build -DVW_SDK_DIR=/path/to/2026-NNA-eng-mac-SDK
@@ -203,6 +203,10 @@ message(STATUS "殻の ID: ${VW_SHELL_ID}")
 set(VW_PAYLOAD_BASENAME "VwSdkProbesPayload")
 # 殻が読む索引。**本体を読み込まずに一覧を出すため**のテキスト（plugin/src/PayloadCatalog.h）。
 set(VW_CATALOG_FILENAME "VwSdkProbes.probes.txt")
+# 本体とカタログを入れるフォルダ（殻の隣）。**ビルドごとに変わるものはこの中だけ**に
+# 置く——`vw2026 install --live` がこのフォルダだけを差し替えるため
+# （plugin/src/PayloadHost.h の payload::PayloadDirName と対）。
+set(VW_PAYLOAD_DIRNAME "VwSdkProbesPayloads")
 
 # --- 群ごとの下ごしらえ（出所表・カタログの材料）--------------------------------
 # 群 1 つにつき本体（.vwpayload）を 1 本作る。ここではその材料を作る:
@@ -380,9 +384,9 @@ endif()
 #     1 本ずつビルドし、落ちた群だけを外して公開する。.github/workflows/probe-build.yml）。
 #   * 殻は**選ばれた群の本体だけ**を読む（メニューを開くたびに全部読む必要が無い）。
 #
-# 置き場所は**殻の隣**（mac もバンドルの中ではない）。mac のバンドルは署名がリソースまで
-# 封をするので、中のファイルを差し替えると署名が壊れる。隣に置けば、本体を何度置き換えても
-# 殻の署名に触れない。拡張子 .vwpayload は Vectorworks にプラグインとして拾わせないため。
+# 置き場所は**殻の隣のフォルダ VwSdkProbesPayloads**（mac もバンドルの中ではない）。mac の
+# バンドルは署名がリソースまで封をするので、中のファイルを差し替えると署名が壊れる。隣に
+# 置けば、本体を何度置き換えても殻の署名に触れない。拡張子 .vwpayload は Vectorworks にプラグインとして拾わせないため。
 
 # vw_add_payload(<group>): その群の本体ターゲットを 1 つ作る。
 # **殻とは独立にビルドできる**ようにしておく（add_dependencies で結ばない）——結ぶと、
@@ -403,6 +407,16 @@ function(vw_add_payload group)
 				   PREFIX ""
 				   SUFFIX ".vwpayload"
 				   OUTPUT_NAME "${target}")
+	# 出力先は殻の隣のフォルダ（VW_PAYLOAD_DIRNAME）。殻は既定の出力先（このディレクトリ。
+	# 多構成ジェネレータでは <構成>/ の中）にできるので、同じ構成で並べる。生成式を含む
+	# 値にすると、多構成ジェネレータが <構成>/ を後ろに足さない。
+	get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	if(multi_config)
+		set(payload_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${VW_PAYLOAD_DIRNAME}")
+	else()
+		set(payload_dir "${CMAKE_CURRENT_BINARY_DIR}/${VW_PAYLOAD_DIRNAME}")
+	endif()
+	set_target_properties(${target} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${payload_dir}")
 
 	target_include_directories(
 		${target}
@@ -484,20 +498,21 @@ file(
 	"# VwSdkProbes probe catalog — 自動生成（plugin/CMakeLists.txt）。編集しない。\nversion=1\nbuild=${VW_BUILD_ID}\nshell=${VW_SHELL_ID}\nbranch=${VW_BUILD_BRANCH}\ncommit=${VW_BUILD_VERSION}\nbuilt=${VW_BUILD_TIME}\nprobes=${VW_PROBE_SUMMARY}\n${VW_CATALOG_GROUP_LINES}${VW_CATALOG_PROBE_LINES}"
 )
 
-# 出力先（本体とカタログが並ぶ場所＝殻の隣）。mac はバンドルの親、Windows は .vlb の隣
-# （多構成ジェネレータでは Release/ の中）。
+# 出力先（本体とカタログが並ぶフォルダ＝殻の隣の VW_PAYLOAD_DIRNAME）。mac はバンドルの親、
+# Windows は .vlb の隣（多構成ジェネレータでは Release/ の中）。本体の出力先（vw_add_payload）と同じ場所。
 if(APPLE)
-	set(VW_OUTPUT_DIR "$<TARGET_BUNDLE_DIR:${VW_PLUGIN_NAME}>/..")
+	set(VW_OUTPUT_DIR "$<TARGET_BUNDLE_DIR:${VW_PLUGIN_NAME}>/../${VW_PAYLOAD_DIRNAME}")
 else()
-	set(VW_OUTPUT_DIR "$<TARGET_FILE_DIR:${VW_PLUGIN_NAME}>")
+	set(VW_OUTPUT_DIR "$<TARGET_FILE_DIR:${VW_PLUGIN_NAME}>/${VW_PAYLOAD_DIRNAME}")
 endif()
 
 add_custom_command(
 	TARGET ${VW_PLUGIN_NAME}
 	POST_BUILD
+	COMMAND "${CMAKE_COMMAND}" -E make_directory "${VW_OUTPUT_DIR}"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${catalog_file}" "${VW_OUTPUT_DIR}/${VW_CATALOG_FILENAME}"
 	VERBATIM
-	COMMENT "Writing the probe catalog next to ${VW_PLUGIN_NAME}")
+	COMMENT "Writing the probe catalog into ${VW_PAYLOAD_DIRNAME} next to ${VW_PLUGIN_NAME}")
 
 # --- "<name>.vwr" のパッケージ --------------------------------------------------
 # SDK の BuildVWR が resources/<name>.vwr を無圧縮 zip に固める。macOS ではバンドルの

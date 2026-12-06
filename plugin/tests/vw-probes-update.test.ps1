@@ -79,7 +79,8 @@ New-Item -ItemType Directory -Force -Path $WORK | Out-Null
 $env:VW_REPO = 'min-nano/vectorworks-developer-sdk-reference'
 $env:VW_PLUGINS_DIR = $WORK
 $env:VW_TAG = 'probes'
-Set-Content -LiteralPath (Join-Path $WORK 'VwSdkProbes.probes.txt') -Value 'build=INSTALLED1'
+New-Item -ItemType Directory -Force -Path (Join-Path $WORK 'VwSdkProbesPayloads') | Out-Null
+Set-Content -LiteralPath (Join-Path (Join-Path $WORK 'VwSdkProbesPayloads') 'VwSdkProbes.probes.txt') -Value 'build=INSTALLED1'
 
 . $SCRIPT
 
@@ -184,6 +185,34 @@ $why = Get-FetchReason ([pscustomobject]@{
     })
 CheckContains '証明書の失敗は TLS だと言う' $why 'TLS の検証に失敗しました（証明書）'
 CheckNotContains '理由は 1 行に畳む' $why "`n"
+
+# ---------------------------------------------------------------------------
+# Install-Payloads: 本体とカタログのフォルダ（VwSdkProbesPayloads）を**まるごと**入れ替える。
+# 前の版にだけある本体は消え、前の置き方（殻の隣に並べていた頃）の置き土産も片付く。
+# ---------------------------------------------------------------------------
+$new = Join-Path $WORK 'new'
+$newDir = Join-Path $new 'VwSdkProbesPayloads'
+New-Item -ItemType Directory -Force -Path $newDir | Out-Null
+Set-Content -LiteralPath (Join-Path $newDir 'VwSdkProbes.probes.txt') -Value 'build=NEW1'
+Set-Content -LiteralPath (Join-Path $newDir 'VwSdkProbesPayload-main.vwpayload') -Value 'main'
+Set-Content -LiteralPath (Join-Path (Join-Path $WORK 'VwSdkProbesPayloads') 'VwSdkProbesPayload-pr9.vwpayload') -Value 'old'
+Set-Content -LiteralPath (Join-Path $WORK 'VwSdkProbesPayload-pr8.vwpayload') -Value 'old'
+Set-Content -LiteralPath (Join-Path $WORK 'VwSdkProbes.probes.txt') -Value 'build=OLD'
+Check 'Install-Payloads: 成功する' (Install-Payloads $new) $true
+Check '新しいカタログが入る' (Get-InstalledBuild) 'NEW1'
+Check '新しい本体が入る' (Test-Path -LiteralPath (Join-Path (Join-Path $WORK 'VwSdkProbesPayloads') 'VwSdkProbesPayload-main.vwpayload')) $true
+Check '前の版にだけある本体は消える' (Test-Path -LiteralPath (Join-Path (Join-Path $WORK 'VwSdkProbesPayloads') 'VwSdkProbesPayload-pr9.vwpayload')) $false
+Check '殻の隣の古い本体は消える' (Test-Path -LiteralPath (Join-Path $WORK 'VwSdkProbesPayload-pr8.vwpayload')) $false
+Check '殻の隣の古いカタログは消える' (Test-Path -LiteralPath (Join-Path $WORK 'VwSdkProbes.probes.txt')) $false
+Check 'どかしたフォルダは残らない' @(Get-ChildItem -LiteralPath $WORK -Filter 'VwSdkProbesPayloads.old-*').Count 0
+
+# zip にフォルダが無ければ（前の置き方の zip）、何も触らずに理由を言う。
+$oldZip = Join-Path $WORK 'oldzip'
+New-Item -ItemType Directory -Force -Path $oldZip | Out-Null
+Set-Content -LiteralPath (Join-Path $oldZip 'VwSdkProbesPayload-main.vwpayload') -Value 'x'
+Check 'フォルダの無い zip は断る' (Install-Payloads $oldZip) $false
+CheckContains '断った理由を言う' $script:LastError 'VwSdkProbesPayloads が zip 内に見つかりません'
+Check '断ったときは入っているものを残す' (Get-InstalledBuild) 'NEW1'
 
 Remove-Item -LiteralPath $WORK -Recurse -Force -ErrorAction SilentlyContinue
 

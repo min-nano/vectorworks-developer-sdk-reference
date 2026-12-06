@@ -205,7 +205,7 @@ echo
 echo "初回だけ手で入れる:"
 echo
 echo "1. \`VwSdkProbes.*.zip\` を展開し、**中身をすべて**"
-echo "   Vectorworks の Plug-ins フォルダへ置く（プラグイン・\`.vwpayload\`・カタログは隣同士）"
+echo "   Vectorworks の Plug-ins フォルダへ置く（プラグインと、本体とカタログのフォルダ \`VwSdkProbesPayloads\` は隣同士）"
 echo "2. Vectorworks を起動し直す（ワークスペース編集でメニューへ追加する）"
 echo "3. メニュー「SDK 実機プローブ…」→ 一覧から選んで実行"
 echo

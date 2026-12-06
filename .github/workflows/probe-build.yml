@@ -309,7 +309,7 @@ jobs:
           # バンドルとは別に署名する（Apple Silicon は署名の無い Mach-O を読み込まない）。
           # **中に入れないのは、差し替えるたびに殻の署名が壊れるから**（署名はリソースまで
           # 封をする。plugin/src/PayloadHost.h）。作れた群のぶんだけ回す。
-          for payload in build/VwSdkProbesPayload-*.vwpayload; do
+          for payload in build/VwSdkProbesPayloads/VwSdkProbesPayload-*.vwpayload; do
             [ -e "$payload" ] || continue
             codesign --force --sign - "$payload"
             codesign --verify --strict --verbose=2 "$payload"
@@ -338,16 +338,16 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :VWShellId" "$bundle/Contents/Info.plist"
           # カタログ（殻が本体を読み込まずに一覧を出すための索引）。**これが無いと
           # ピッカーが空になる**ので、必ず作られていることを確かめる。
-          test -f build/VwSdkProbes.probes.txt \
-            || { echo "::error::カタログ (VwSdkProbes.probes.txt) が作られていません"; exit 1; }
-          cat build/VwSdkProbes.probes.txt
+          test -f build/VwSdkProbesPayloads/VwSdkProbes.probes.txt \
+            || { echo "::error::カタログ (VwSdkProbesPayloads/VwSdkProbes.probes.txt) が作られていません"; exit 1; }
+          cat build/VwSdkProbesPayloads/VwSdkProbes.probes.txt
           # 本体（プローブはこちらに入る）。バンドルの**隣**であることが肝。群ごとに 1 本。
           # **1 本も無いことがある**——`probes/runtime/` が空（いま調べているプローブが
           # 無い）ときで、それは正常な状態（常駐の煙試験は置かない。
           # probes/runtime/README.md）。そのときは殻とカタログだけを配り、ピッカーは
           # 「プローブがありません」と出して入れ替えだけを選ばせる。
           shopt -s nullglob
-          payloads=(build/VwSdkProbesPayload-*.vwpayload)
+          payloads=(build/VwSdkProbesPayloads/VwSdkProbesPayload-*.vwpayload)
           shopt -u nullglob
           if [ "${#payloads[@]}" -eq 0 ]; then
             echo "::warning::本体が 1 本もありません（probes/runtime/ が空）。殻とカタログだけを配ります。"
@@ -357,31 +357,24 @@ jobs:
           fi
           # **群 main があるなら**その本体は必ず要る（PR の群は落ちていることがある）。
           if grep -q '^main|' build-probes/groups.txt; then
-            test -f build/VwSdkProbesPayload-main.vwpayload \
+            test -f build/VwSdkProbesPayloads/VwSdkProbesPayload-main.vwpayload \
               || { echo "::error::main の本体が作られていません"; exit 1; }
           fi
 
       # "<name>.vwlibrary/" の階層を保ったまま zip する（展開してそのまま使えるように）。
       # **zip は 1 つだけ。** 殻と本体を分けて配らないのは、展開の手間を増やさないため
-      # ——本体だけの入れ替えも、この zip から本体のファイルだけを取り出して置けば済む
+      # ——本体だけの入れ替えも、この zip から本体とカタログのフォルダを取り出して置けば済む
       # （plugin/scripts/vw-probes-update.sh の do-install-payload）。
       - name: Package
         run: |
           set -euo pipefail
           mkdir -p dist
-          # 作れた本体だけを入れる（落ちた群のぶんは無い＝配られない。カタログには
-          # 残るので、殻が「※本体なし」と出す）。
-          payloads=()
-          for payload in build/VwSdkProbesPayload-*.vwpayload; do
-            [ -e "$payload" ] || continue
-            payloads+=("$(basename "$payload")")
-          done
-          # **1 本も無いことがある**（probes/runtime/ が空＝正常。上の Inspect と同じ）。
-          # 空の配列を `"${payloads[@]}"` で展開すると、macOS の bash 3.2 は set -u の
-          # もとで「unbound variable」で落ちる——`${配列[@]+...}` で包んで避ける。
+          # 本体とカタログはフォルダ VwSdkProbesPayloads/ ごと入れる（`vw2026 install --live`
+          # がこのフォルダだけを差し替える。scripts/probe-vw2026.sh）。入っているのは作れた
+          # 本体だけ（落ちた群のぶんは無い＝配られない。カタログには残るので、殻が
+          # 「※本体なし」と出す）。本体が 1 本も無くても、カタログがあるのでフォルダは空にならない。
           ( cd build && zip -qry "$GITHUB_WORKSPACE/dist/VwSdkProbes.vwlibrary.zip" \
-              VwSdkProbes.vwlibrary VwSdkProbes.probes.txt \
-              ${payloads[@]+"${payloads[@]}"} )
+              VwSdkProbes.vwlibrary VwSdkProbesPayloads )
           # 群ごとのビルド結果はリリースノートと PR のチェックが読む。
           cp payload-status-mac.txt dist/
           ls -l dist
@@ -406,8 +399,7 @@ jobs:
           name: VwSdkProbes-mac
           path: |
             build/VwSdkProbes.vwlibrary
-            build/VwSdkProbes.probes.txt
-            build/VwSdkProbesPayload-*.vwpayload
+            build/VwSdkProbesPayloads
 
   # -------------------------------------------------------------------------
   build-windows:
@@ -490,12 +482,12 @@ jobs:
               || { echo "::error::$script.ps1 が置かれていません"; exit 1; }
           done
           # カタログ（殻が本体を読み込まずに一覧を出すための索引）。
-          test -f "$d/VwSdkProbes.probes.txt" \
-            || { echo "::error::カタログ (VwSdkProbes.probes.txt) が作られていません"; exit 1; }
-          # 本体（プローブはこちらに入る）。.vlb の隣に、群ごとに 1 本。
+          test -f "$d/VwSdkProbesPayloads/VwSdkProbes.probes.txt" \
+            || { echo "::error::カタログ (VwSdkProbesPayloads/VwSdkProbes.probes.txt) が作られていません"; exit 1; }
+          # 本体（プローブはこちらに入る）。.vlb の隣のフォルダに、群ごとに 1 本。
           # mac 側と同じで、**1 本も無いことがある**（probes/runtime/ が空＝正常）。
           shopt -s nullglob
-          payloads=("$d"/VwSdkProbesPayload-*.vwpayload)
+          payloads=("$d"/VwSdkProbesPayloads/VwSdkProbesPayload-*.vwpayload)
           shopt -u nullglob
           if [ "${#payloads[@]}" -eq 0 ]; then
             echo "::warning::本体が 1 本もありません（probes/runtime/ が空）。殻とカタログだけを配ります。"
@@ -503,30 +495,30 @@ jobs:
             ls -l "${payloads[@]}"
           fi
           if grep -q '^main|' build-probes/groups.txt; then
-            test -f "$d/VwSdkProbesPayload-main.vwpayload" \
+            test -f "$d/VwSdkProbesPayloads/VwSdkProbesPayload-main.vwpayload" \
               || { echo "::error::main の本体が作られていません"; exit 1; }
           fi
           cat "$d/VwSdkProbes.build-info.txt"
-          cat "$d/VwSdkProbes.probes.txt"
+          cat "$d/VwSdkProbesPayloads/VwSdkProbes.probes.txt"
 
       - name: Package module
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
-          # **zip は 1 つだけ**（殻＋本体）。本体だけの入れ替えも、この zip から本体の
-          # ファイルだけを取り出して置く（vw-probes-update.ps1 の do-install-payload）。
-          # 作れた本体だけを入れる（落ちた群のぶんは無い＝配られない。カタログには
-          # 残るので、殻が「※本体なし」と出す）。
+          # **zip は 1 つだけ**（殻＋本体）。本体だけの入れ替えも、この zip から本体と
+          # カタログのフォルダを取り出して置く（vw-probes-update.ps1 の do-install-payload）。
+          # 本体とカタログはフォルダ VwSdkProbesPayloads ごと入れる（mac 側と同じ）。入って
+          # いるのは作れた本体だけ（落ちた群のぶんは無い＝配られない。カタログには残るので、
+          # 殻が「※本体なし」と出す）。
           $files = @(
             'build/Release/VwSdkProbes.vlb',
             'build/Release/VwSdkProbes.vwr',
             'build/Release/VwSdkProbes.build-info.txt',
-            'build/Release/VwSdkProbes.probes.txt',
             'build/Release/vw-probes-update.ps1',
-            'build/Release/vw-probes-feedback.ps1'
-          ) + (Get-ChildItem 'build/Release' -Filter 'VwSdkProbesPayload-*.vwpayload' |
-                 ForEach-Object { $_.FullName })
+            'build/Release/vw-probes-feedback.ps1',
+            'build/Release/VwSdkProbesPayloads'
+          )
           $files = $files | Where-Object { Test-Path $_ }
           Compress-Archive -Path $files -DestinationPath 'dist/VwSdkProbes.vlb.zip' -Force
           # 群ごとのビルド結果はリリースノートと PR のチェックが読む。
@@ -549,10 +541,9 @@ jobs:
             build/Release/VwSdkProbes.vlb
             build/Release/VwSdkProbes.vwr
             build/Release/VwSdkProbes.build-info.txt
-            build/Release/VwSdkProbes.probes.txt
             build/Release/vw-probes-update.ps1
             build/Release/vw-probes-feedback.ps1
-            build/Release/VwSdkProbesPayload-*.vwpayload
+            build/Release/VwSdkProbesPayloads
 
   # -------------------------------------------------------------------------
   # 転がり続けるリリース（タグ probes）を作り直す。PR では公開しない
@@ -633,8 +624,11 @@ jobs:
               --pattern vw2026.json --dir existing
             mv existing/vw2026.json dist/vw2026.json
           elif printf '%s' "$out" | grep -qi 'release not found'; then
+            # live.shell は殻の ID（本体だけが変わった版は `vw2026 install --live` で、
+            # Vectorworks を動かしたまま差し替えられる。scripts/probe-vw2026.sh）。
             scripts/probe-vw2026.sh manifest --tag "$tag" \
               --base "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" \
+              --shell "$(cat build-probes/shell-id.txt)" \
               --mac dist/VwSdkProbes.vwlibrary.zip --win dist/VwSdkProbes.vlb.zip \
               > dist/vw2026.json
             {
