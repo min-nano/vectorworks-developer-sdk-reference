@@ -53,3 +53,17 @@ VW 2026（日本語）。Windows（仮想マシン）。2026-12-07。
 | 確認 切・「コピーを保存:」・「任意の場所に設定:」、無題の図面 | 間隔ごとにモーダルが出た（この図面を開き直すまで止めるチェックボックス付き） |
 | 同じ設定で `call save` で新しいフォルダへ保存 | 保存先には `.vwx` と `.lck` だけができ、`VW Backup` はできなかった |
 | 同じ設定で保存済みの図面を `run_script` で書き換え、90 秒待つ | ダイアログなし。元のファイルの更新日時は変わらず、固定のフォルダに `<名前>-バックアップ-<日時>.vwx` ができた |
+
+## 重要でない警告をステータスバーで代替（mac・2026-12-07）
+
+VW 2026 Update 6（日本語）。白紙の図面・何も選んでいない状態。
+
+| 操作 | 設定 | 結果 |
+| --- | --- | --- |
+| GUI の「加工」→「グループ」「合成」、「編集」→「複製」 | 入・切 | どれも灰色で選べず、警告は出なかった |
+| `run_script` で `vs.DoMenuTextByName` の Duplicate / Compose | 入 | `error_output` に "Menu item is disabled" |
+| 同 'Group' / 'グループ' | 入 | "Menu cannot be found" |
+| `run_script` で `vs.AlertInform(…, minorAlert=True)` | 入 | ダイアログなし。ステータスバーに赤字。呼び出しは戻った |
+| 同 | 切 | モーダルの警告が出て、OK を押すまで `run_script` が戻らなかった |
+| `vs.AlertInform(…, minorAlert=False)` | 入 | モーダルの警告が出た |
+| 設定を OK で閉じる | — | `Preferences.xml` に `displayMinorAlertsOnModeBar` が書かれた |
