@@ -18,7 +18,8 @@
 //	  * mac: 主ランループのモード（`NSModalPanelRunLoopMode` か）・`[NSApp modalWindow]`・
 //	    `[NSApp keyWindow]` とそのシート・見えている窓のシート・`NNAApplication` の
 //	    `_modalWindowStack`（SDK の `Include/OnlyMac/Cocoa/NNAApplication.h` に宣言のある
-//	    インスタンス変数。中身の型は分からないので、`count` に応じるときだけ件数を読む）。
+//	    インスタンス変数。中身の型は分からないので、`count` に応じるときだけ件数を読む）・
+//	    同ヘッダの property `popoverModalWindow`。
 //	  * Windows: VW の主窓（自プロセスの見えている持ち主の無い `Afx:` の窓）の `IsWindowEnabled`・
 //	    自プロセスの見えている有効な `#32770` で見えている `Button` を持つもの・`GetActiveWindow`・
 //	    `GetGUIThreadInfo` の旗（メニュー・移動とサイズ変更・捕捉）。
@@ -382,6 +383,8 @@ namespace
 		const std::string mode = MdRunLoopMode();
 		id modal = MdMsg(app, "modalWindow");
 		id key = MdMsg(app, "keyWindow");
+		// NNAApplication の popoverModalWindow（同ヘッダの property）。VW 独自のモーダルの入口。
+		id popover = MdResponds(app, "popoverModalWindow") ? MdMsg(app, "popoverModalWindow") : nil;
 		id keySheet = MdResponds(key, "attachedSheet") ? MdMsg(key, "attachedSheet") : nil;
 		long long stackCount = -1;
 		const std::string stack = MdModalStack(app, stackCount);
@@ -425,7 +428,7 @@ namespace
 		  << " C3(sheet)=" << MdYesNo(s.c3) << " C4(stack)=" << MdYesNo(s.c4) << " mode=" << mode
 		  << " modal=[" << MdWindowName(modal) << "] key=[" << MdWindowName(key) << "]"
 		  << " keySheet=[" << MdWindowName(keySheet) << "] sheets=[" << sheets << "]"
-		  << " stack=" << stack;
+		  << " stack=" << stack << " popover=[" << MdWindowName(popover) << "]";
 		s.key = k.str();
 		s.list =
 			"nswin=" + std::to_string(visible) + "/" + std::to_string(n) + " [" + MdCap(list) + "]";
