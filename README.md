@@ -28,6 +28,16 @@ The SDK https://www.vectorworks.net/en-US/support/custom/sdk/sdkdown provides OS
 - [`CLAUDE.md`](CLAUDE.md) … 調査のフロー（issue → CI 調査 → PR → 実機確認 → 反映）と
   作業時の規約
 
+### ライセンス（このフォークで追加した部分）
+
+フォーク元（[Vectorworks/developer-sdk](https://github.com/Vectorworks/developer-sdk)）には
+ライセンスが付いていません。このフォークで追加した部分（`Findings/` / `Metrics/` /
+`plugin/` / `probes/` / `scripts/` など）は [Apache License 2.0](LICENSE) です。
+**公式リファレンス（`Info/` / `Versions/`・「このフォークについて」以外の本ページ）と、
+SDK から抜き出した `SDK Index/`・本文に引用した SDK の宣言は対象外**で、権利は
+Vectorworks, Inc. にあります。
+範囲と著作権の表示は [NOTICE](NOTICE) に記載しています。
+
 ## Basics
 
 The Vectorworks SDK uses the C++ language to develop extension functionality. To develop SDK plug-ins for Vectorworks, you will need the following tools:

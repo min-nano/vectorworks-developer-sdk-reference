@@ -1,0 +1,24 @@
+vectorworks-developer-sdk-reference
+Copyright 2026 IKEDA Hiroki
+
+This repository is a fork of Vectorworks/developer-sdk
+(https://github.com/Vectorworks/developer-sdk), which is published by
+Vectorworks, Inc. without a license.
+
+The Apache License, Version 2.0 (see LICENSE) applies only to the material
+added in this fork (Findings/, Metrics/, plugin/, probes/, scripts/, .github/,
+CLAUDE.md, the section "このフォークについて" of README.md, and the other files
+not listed below).
+
+The following are NOT covered by the Apache License, and all rights remain
+with Vectorworks, Inc.:
+
+- Info/ and Versions/, and the rest of README.md: the official SDK reference
+  taken over from the upstream repository.
+- SDK Index/: declarations extracted from the Vectorworks SDK.
+- Declarations, identifiers, and excerpts of the Vectorworks SDK quoted in
+  Findings/, Metrics/, plugin/, and probes/.
+
+The Vectorworks SDK itself is not included in this repository. Plug-in
+binaries built from plugin/ are linked against the Vectorworks SDK, which is
+distributed by Vectorworks, Inc. under its own terms.
