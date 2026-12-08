@@ -62,7 +62,7 @@ VW 2026 / macOS（仮想環境）。ビルド `95cde7da32eb`（PR #368 の本体
 - C1 が yes の刻みはすべて上の表のダイアログの間だった。C1 が no で C2 が yes の刻みは無かった。
 - `_modalWindowStack` は最初の環境設定より前は `nil`、その後は `NNAWindowStack`（`count` に応じない）だった。
 - `popoverModalWindow` は全刻みで nil。`keyWindow` はダイアログの間はそのダイアログだった。
-- メニューから走らせたピッカー（プラグイン自身のダイアログ）は、この回はブリッジから走らせたので測っていない。
+- メニューから走らせたピッカー（プラグイン自身のダイアログ）は、この回はブリッジから走らせたので測っていない（下の「mac: プラグイン自身のダイアログ」で測った）。
 - 起動の途中の「開発元不明のプラグイン」は、殻の記録（[Timers and Notifications](Timers%20and%20Notifications.md)
   の 9「起動の途中」）で `modalWindow` が `NNADialogWindow`（題「開発元不明のプラグイン」）・
   モード `NSModalPanelRunLoopMode` だった。
@@ -102,3 +102,36 @@ VW 2026 Update 6（ビルド 872099）/ Windows（仮想環境）。プローブ
 - `DlgO` は保存の確認・自動保存の確認・OS の開くパネルを含むすべてのダイアログで届いた（mac と違う）。
 - 後片付けで戻していないもの: フォントの置き換えの対応 4 件（Hiragino Kaku Gothic Pro W3→MS ゴシック、
   Hiragino Mincho Pro W3→MS 明朝、Hiragino Mincho ProN W3→MS 明朝、Osaka→MS ゴシック）。
+
+### mac: プラグイン自身のダイアログ
+
+VW 2026 / macOS（仮想環境）。2026-12-08（現地）。殻 `02b51c54f315`・本体 `95cde7da32eb`（PR #368 の 97d0e57）。
+空の図面で、メニュー「SDK 実機プローブ…」から 2 回走らせた（computer use は使わず）。
+
+| 場面 | 窓（`modal`） | C1 | C2 | C3 | C4 | `DlgO` | 記録 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 回目の結果のダイアログ（約 19 秒） | `NNADialogWindow:"SDK 実機プローブ — 結果"` | yes | yes | no | no | — | `t_ms=139 tick=1` から。モード `NSModalPanelRunLoopMode` |
+| 閉じた後 | — | no | no | no | no | — | `t_ms=19460 tick=372`。モード `kCFRunLoopDefaultMode` |
+| ピッカーを開き直す（「実行」まで） | `NNADialogWindow:"SDK 実機プローブ"` | yes | yes | no | no | 来た（`t_ms=23312`） | `t_ms=23355 tick=449` から |
+
+- 集計: `ticks 600`・`ticks_C1 523`・`ticks_C2 523`・`ticks_C3 0`・`ticks_C4 0`・`ticks_undo_yes 0`・
+  `ticks_befo_stale 504`・`befo 209`・通知 2・400 ms を超える空き 1・最大 557 ms。
+- 報告の後、結果のダイアログの `DlgO` が届いて新しい記録のファイルができた（タイマーを止めても通知の
+  登録は残るため）。
+
+## 3. プローブのコードの要点（プローブはマージ前に削除した）
+
+- 1 回目: `GetOpenFilesList` が 1 件以上を確かめ、本体を留め、`CreateSphere` を 6×6×6（半径 250・間隔
+  600）置いて `EndUndoEvent`・`MarkCurrentDocChanged`。`RegisterNotificationProcedure` で上の通知を
+  登録し、50 ms のタイマーを起こし、40 分で止まるようにした。記録は一時フォルダの
+  `VwSdkProbes-modal-detect-{events,counts,owner}.txt`。
+- 刻み（mac）: `objc_autoreleasePoolPush` の中で `objc_msgSend` により `NSApp` の `modalWindow`・
+  `keyWindow`・`popoverModalWindow`（`respondsToSelector:` で確かめてから）、`CFRunLoopCopyCurrentMode`、
+  見えている窓の `attachedSheet`、`class_getInstanceVariable(…, "_modalWindowStack")` ＋
+  `object_getIvar` の値の `count`（応じるときだけ）を読んだ。
+- 刻み（Windows）: `EnumWindows` で自プロセスの見えている窓を集め、持ち主の無い `Afx:` の窓を主窓とし、
+  `IsWindowEnabled`・有効な `#32770` と見えている子の `Button`（`EnumChildWindows`）・
+  `GetActiveWindow` と `IsChild`・`GetGUIThreadInfo` の旗を読んだ。
+- 両方: `IsCurrentlyBuildingAnUndoEvent`・`IsDocumentReady`・`GetOpenFilesList` の件数・最後の `BEFO`
+  からの経過。値の組が変わったときだけ 1 行書いた。
+- 2 回目: タイマーを止めて一時ファイルを読み、ログへ出して削除した。
