@@ -6,7 +6,7 @@
 > **実際に走らせて確かめたいなら [`runtime/`](runtime/README.md)。** ここのスニペットは
 > 構文チェック（`-fsyntax-only`）までで、実行はしない。「呼んだら何が起きるか」は
 > [実機確認プラグイン](../plugin/README.md)へ入る `probes/runtime/<slug>/probe.cpp`
-> として書き、実機の VectorWorks で走らせる。
+> として書き、実機の Vectorworks で走らせる。
 
 CI の `compile` モードが `-fsyntax-only` で構文チェックする（リンクはしない——CI が
 用意する SDK はヘッダと実装ソースだけで、リンク用のライブラリを持たない。実際に

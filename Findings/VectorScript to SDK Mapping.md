@@ -41,7 +41,7 @@ VectorScript の資料（`vs.py`、スクリプトのエクスポート）から
     戻らない**（実機確認済み）。
   - しかも**取り消しを実行すると、呼び出し側が開いたままの undo イベントが終わらされる**
     （`ExecuteScript` そのものや失敗の後始末ではなく、取り消しの実行が犯人。実機で切り分け済み）。
-  - Python 経由は **`ExecuteScript` から `vs.*` を呼ぶと VectorWorks ごと落ちる**——
+  - Python 経由は **`ExecuteScript` から `vs.*` を呼ぶと Vectorworks ごと落ちる**——
     **`ScriptContext_Begin` → `ScriptContext_Run` を使えば通り、挙動は VectorScript 版と同一**
     （実機確認済み）。[Undo](Undo.md)
 

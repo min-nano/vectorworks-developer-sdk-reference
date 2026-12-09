@@ -33,4 +33,4 @@
 - **SDK コールバックへ例外を漏らさない。** メニューコマンドの本体（`DoInterface`）は
   処理全体を `try` で包み、`std::exception` と `catch(...)` の両方をエラーダイアログ
   1 通にする。**`plugin_module_main` の起動時処理も包む**——起動経路の未捕捉例外は
-  VectorWorks の起動そのものを落とす。
+  Vectorworks の起動そのものを落とす。
