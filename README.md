@@ -1,3 +1,9 @@
+> **This fork** adds field-tested findings on the Vectorworks SDK ([`Findings/`](Findings/README.md), in
+> Japanese, with an [English index](Findings/README.md#english-index)) and a searchable index of the SDK
+> declarations ([`SDK Index/`](SDK%20Index/README.md)) to the official reference below.
+> このフォークは、以下の公式リファレンスに、実機で確かめた SDK の知見（`Findings/`）と SDK の宣言索引を足したものです
+> （[このフォークについて](#このフォークについて実測知見)）。
+
 # The SDK
 
 Vectorworks http://www.vectorworks.net provides an open architecture that allows developers to supplement or replace existing Vectorworks functionality. From the user’s perspective, these new tools, menu commands, and objects are indistinguishable from those built into Vectorworks. As such, they are first-class solutions for the user.
@@ -11,18 +17,22 @@ The SDK https://www.vectorworks.net/en-US/support/custom/sdk/sdkdown provides OS
 足したものです。公式リファレンス（`Info/` / `Versions/`）だけでは分からない
 「実機でしか判明しない挙動」「SDK に無い／効かない API」はこちらにあります。
 
+SDK を使う人が読むもの:
+
 - **[実測知見の索引 — `Findings/`](Findings/README.md)** … PIO・シンボル・壁・スラブ・
   屋根面・レイヤ・ビューポート・用紙・データタグ・グラフィック凡例・タグ付きデータ・
-  Undo・ダイアログ・調査の作法
+  Undo・ダイアログ・調査の作法（[English index](Findings/README.md#english-index)）
 - **[計測記録 — `Metrics/`](Metrics/README.md)** … `Findings/` の結論の根拠。測った環境・
   見本・手順・計測用のコード・実測の表とダンプを、同じトピック名のファイルに置く
 - **[SDK の宣言索引 — `SDK Index/`](SDK%20Index/README.md)** … SDK の宣言（シグネチャ・
   enum の値・宣言位置）と VectorScript の書式の一覧。週次の CI が最新の SDK から作り直す
-- **[実機確認プラグイン — `plugin/`](plugin/README.md)** … 実機の VectorWorks で
-  調査コードを走らせるための小さなプラグイン。メニューコマンド 1 つから、**複数の PR の
-  調査コード（プローブ）を同居させた 1 本のビルド**を選んで実行できる
-  （ローカルの Claude Code からは **MCP ブリッジ**で、入れ替え・実行・ログの受け取りまで
-  Claude が自分で行える。[説明](plugin/README.md#ローカルの-claude-code-から操作するmcp-ブリッジ)）
+
+このリポジトリを保守する人が使うもの（調査の道具）:
+
+- [実機確認プラグイン — `plugin/`](plugin/README.md) … 実機の Vectorworks で
+  調査コードを走らせるための小さなプラグイン。メニューコマンド 1 つから、複数の PR の
+  調査コード（プローブ）を同居させた 1 本のビルドを選んで実行できる
+  （ローカルの Claude Code からは MCP ブリッジで操作できる。[説明](plugin/README.md#ローカルの-claude-code-から操作するmcp-ブリッジ)）
 - [`probes/`](probes/README.md) … 調査用のスニペット。構文チェックだけのもの（`probes/*.cpp`）と、
   実機で走らせるプローブ（[`probes/runtime/`](probes/runtime/README.md)）
 - [`CLAUDE.md`](CLAUDE.md) … 調査のフロー（issue → CI 調査 → PR → 実機確認 → 反映）と

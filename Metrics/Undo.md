@@ -269,7 +269,7 @@ issue #27 の問い 2〜6（取り消しの対象になるイベント・呼べ�
 2. 2 度目にスクリプト自身へ**足跡**を残させたところ、スクリプトが作ったものは取り消しで
    消え、C++ が作ったものは消えなかった（下記）。
 
-**プローブを 7 度作り直し、実機で 10 回走らせた**（うち 4 回は VectorWorks ごと落ちた）。
+**プローブを 7 度作り直し、実機で 10 回走らせた**（うち 4 回は Vectorworks ごと落ちた）。
 以下はすべて**メニューコマンドの中（`DoInterface` の中）から**走らせた結果である。
 
 **判定に使った足跡**——取り消しが効いたなら、そのレイヤは消える。
@@ -346,11 +346,11 @@ issue #27 の問い 2〜6（取り消しの対象になるイベント・呼べ�
   で、`fOutput` は `probe: before` だけ（`after` は無い）だった。VectorScript のエンジンには
   ロガーを渡す引数が無い。
 - `IPythonScriptEngine::ExecuteScript` に `import vs` ＋ `vs.Layer('...')` だけの最小の
-  スクリプトを渡すと、**VectorWorks ごと落ちた**。試した 3 通り——**ロガー無し / ロガーあり /
+  スクリプトを渡すと、**Vectorworks ごと落ちた**。試した 3 通り——**ロガー無し / ロガーあり /
   `DoMenuTextByName` つき**——の**すべて**で落ちた。
   - `EXC_BAD_ACCESS`（`KERN_INVALID_ADDRESS` at `0x232`、byte write）でプロセスごと終了。
     クラッシュレポートのスタックは `PyRun_SimpleStringFlags → PyRun_StringFlags → … →
-    cfunction_call → VectorWorks 内部で 2 段`——**`vs` モジュールの C 関数が呼ばれた直後**。
+    cfunction_call → Vectorworks 内部で 2 段`——**`vs` モジュールの C 関数が呼ばれた直後**。
   - 同じ実行の中で `print` だけの Python は通っていた。
 - **まったく同じスクリプト**（`import vs` ＋ `vs.Layer('probe-c4-py-layer')`）を
 

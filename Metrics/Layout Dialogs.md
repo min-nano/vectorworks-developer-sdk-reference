@@ -26,7 +26,7 @@ Web Palette のヘッダ調査と構文チェックの記録を置く。
 
 ## サムネイル付きのリソース選択（画像ポップアップ）
 
-VectorWorks 本体の「鋼材断面を選択」のような**サムネイル付きのリソース選択**を、自前の
+Vectorworks 本体の「鋼材断面を選択」のような**サムネイル付きのリソース選択**を、自前の
 レイアウトダイアログ（`VWFC::VWUI::VWDialog` を継承し `CreateDialogLayout()` を自分で
 書く形）で出す話。
 
@@ -145,7 +145,7 @@ popup.AddItems(fList);
 
 `VWResourceList::BuildList(kSymDefNode, true)` は**図面にあるシンボル定義を全部**返す。
 実測（16 件）の内訳には、ユーザが置く部品（`アンカーボルト_M12` / `床束` / `仕口` …）に
-混じって、**VectorWorks 自身がプラグインオブジェクトのスタイルとして持っている
+混じって、**Vectorworks 自身がプラグインオブジェクトのスタイルとして持っている
 シンボル定義**が並んでいた——`図面ラベル - 図番`・`断面寸法`・`立断面指示線`・
 `グリッド線`・`遠山信夫アトリエ一級建築士事務所`（図面枠）など。
 
@@ -156,7 +156,7 @@ popup.AddItems(fList);
 
 （issue [#19](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/19)）
 この節はヘッダを読んだ記録と CI の `compile`（構文チェックのみ）の記録で、実機
-（VectorWorks 本体）では走らせていない。
+（Vectorworks 本体）では走らせていない。
 
 ### 見つかった場所
 

@@ -1,6 +1,6 @@
 # probes/runtime — 実機で走らせる調査（プローブ）
 
-**実機（ローカルの VectorWorks）でしか答えの出ない問い**を確かめるコード置き場。
+**実機（ローカルの Vectorworks）でしか答えの出ない問い**を確かめるコード置き場。
 ここに置いたものは[実機確認プラグイン](../../plugin/README.md)（VwSdkProbes）の**本体**へ
 まとめて入り、メニューコマンドのピッカーから選んで走らせられる。
 
@@ -9,7 +9,7 @@
 | | 何をする | どこで動く |
 | --- | --- | --- |
 | `probes/<名前>.cpp` | **構文チェックだけ**（`ci-debug` の `compile` モード。`-fsyntax-only`） | CI |
-| `probes/runtime/<slug>/probe.cpp` | **実際に走らせて図面を触る** | 実機の VectorWorks |
+| `probes/runtime/<slug>/probe.cpp` | **実際に走らせて図面を触る** | 実機の Vectorworks |
 
 「この呼び出しはコンパイルが通るか」だけなら 1 階層上で足りる（速い）。
 「呼んだら何が起きるか」はここ。
@@ -151,7 +151,7 @@ VW_PROBE("layer-order", "レイヤの重ね順を実測する",
 - **戻った後に呼ばれるものを仕掛けない。** 殻は**走らせた直後に本体を降ろす**
   （mac は `dlclose`。`plugin/src/ProbeMenu.cpp`）ので、プローブが OS のタイマー
   （`CFRunLoopTimer` / `SetTimer`）・`dispatch_after`・通知手続きなどに**本体の中の関数**を
-  登録したまま戻ると、後で呼ばれたときに解放済みのコードへ飛んで **VectorWorks ごと落ちる**
+  登録したまま戻ると、後で呼ばれたときに解放済みのコードへ飛んで **Vectorworks ごと落ちる**
   （#245 で `dispatch_after_f` を 1.5 秒後に仕掛けて実際に落とした。クラッシュレポートの
   メインスレッドが `_dispatch_client_callout` から所属イメージの無いアドレスへ飛んでいる）。
   **呼び出しの中で回す**（ランループを短く刻んで回す）か、**2 回走らせて状態を一時ファイルで
@@ -164,13 +164,13 @@ VW_PROBE("layer-order", "レイヤの重ね順を実測する",
   外接やビューポートの dirty の印は**イベントの終わりで**更新されるので、閉じないと
   利用者の図面と違う値を読み続けることにもなる（[Findings「Investigation Techniques」](../../Findings/Investigation%20Techniques.md)「いつ読むか」）。
 - **落ちてもよいが、落ちる前に書く。** `probe.log()` は 1 行ごとにファイルへ flush
-  するので、VectorWorks ごと落ちてもそこまでの行は残る。**知りたいことは、それを
+  するので、Vectorworks ごと落ちてもそこまでの行は残る。**知りたいことは、それを
   引き起こす呼び出しの前にログへ出しておく。** 落ちた回のログは、MCP ブリッジが
   `crashed: true` と一緒に返す（`vw_probe_log` でも読める。plugin/README.md）。
 - **ログは Findings や PR へ写されうる。** 出すのは SDK から読み戻した値だけにする
   （プローブが触るのは新規の空図面なので、ふつうは何も気にしなくてよい）。
 - **例外を投げてよい。** メニュー側（`plugin/src/ProbeMenu.cpp`）が受け止めて
-  「例外で中断」として見せる。VectorWorks は落ちない。
+  「例外で中断」として見せる。Vectorworks は落ちない。
 - **役目を終えたら消す。** 結論は `Findings/` に、何をどの順で呼んだか（コードの要点）と
   実測は `Metrics/` に、**消す前に**文章で写す（squash merge で履歴からも消えるため。
   CLAUDE.md「調査のフロー」4・[`Metrics/README.md`](../../Metrics/README.md)）。

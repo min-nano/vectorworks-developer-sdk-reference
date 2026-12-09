@@ -168,7 +168,7 @@ VW 2026 / mac。実測の値・表・プローブ・潰した道は [計測記�
   実行からでも戻る**（次節）。
 - **`VCOMError=0` は「実行時エラーが起きなかった」を意味しない。**
 - **Python 経由（`ScriptContext`）でも挙動は同じ**——足跡は `pre=有 / m1=無 / m2=有`。
-- **【危険】`IPythonScriptEngine::ExecuteScript` から `vs.*` を呼ぶと VectorWorks ごと
+- **【危険】`IPythonScriptEngine::ExecuteScript` から `vs.*` を呼ぶと Vectorworks ごと
   落ちる**（ロガーの有無に関わらず。3 通り試して 3 通りとも）。**同じことを
   `ScriptContext_Begin` → `ScriptContext_Run` でやると通る。**
 - **Python のロガーは実行時エラーの traceback を拾える**（`VCOMError` は 0 のまま）。
@@ -196,7 +196,7 @@ pyEngine->ScriptContext_Run();          // ロガーを使うなら ScriptContex
 ### 実機で走らせた結果と、その読み方（VW 2026 / macOS）
 
 **この節の結論は二度書き換えている**（「スクリプトエラーが出ていた」という指摘と、足跡で
-誤りが割れた経緯）。プローブを 7 度作り直し、実機で 10 回走らせ、うち 4 回は VectorWorks
+誤りが割れた経緯）。プローブを 7 度作り直し、実機で 10 回走らせ、うち 4 回は Vectorworks
 ごと落ちた。足跡・実測値・落ちたときのスタック・所要時間の表は
 [計測記録](../Metrics/Undo.md#実機で走らせた結果vw-2026--macos)。
 

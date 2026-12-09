@@ -1,7 +1,12 @@
 # 実測知見（Findings）
 
+> **In English:** Field-tested behavior of the Vectorworks 2026 SDK that the official reference does
+> not cover, found while building real plug-ins (mostly pitfalls that only show up in a running
+> Vectorworks). The pages are in Japanese; the [English index](#english-index) below gives a
+> one-line summary of each topic so that you can find the page you need.
+
 公式リファレンス（`Info/` / `Versions/`）に載っていない **Vectorworks SDK の実際の挙動**を、
-実機（ローカルの VectorWorks）と CI（SDK ヘッダ検索）での調査結果として集めたものです。
+実機（ローカルの Vectorworks）と CI（SDK ヘッダ検索）での調査結果として集めたものです。
 大半は **CI では検出できず、実機でしか判明しなかった**落とし穴の記録で、同じ失敗を
 二度踏まないためにあります。
 
@@ -74,6 +79,46 @@
 | [Script Execution](Script%20Execution.md) | 任意の Python / VectorScript を刻みから走らせて失敗を受け取る。**Python は包み（base64 ＋ `compile` / `exec` ＋ JSON）でダイアログなしに行番号まで取れる**・**VectorScript の行と理由は `Error Output`（Windows は `ErrorOut.txt`）に書かれる**・`AddVariable` は改行を渡せない・**【危険】包みの無い `sys.exit()` で VW が固まる** | [Metrics](../Metrics/Script%20Execution.md) |
 | [PDF Export](PDF%20Export.md) | シートレイヤをダイアログなしに PDF へ書き出す（`IExportPDF`）。**シートは名前で指定**・1 つの PDF に何枚でも・GUI の書き出しと画素まで同じ・**失敗しても成功を返す場面がある（無いフォルダ）**・パブリッシュのセットは作れない・**埋め込む書体は計算機次第（可変フォントで ToUnicode が崩れる）**・**【訂正】シートの数だけ「画面移動」の取り消しの段が残る（自分のイベントで囲んで捨てれば残らない）**・**古いビューポート・ワークシートを更新する（取り消しの段にならず、取り消しでも戻らない）** | [Metrics](../Metrics/PDF%20Export.md) |
 | [Investigation Techniques](Investigation%20Techniques.md) | 調査の作法。読み戻す・描かれた図形を測る・正解と差分を取る・setter の戻り値を信用しない・`APP_API_*` は呼べない・**Windows 版 SDK は mac 版と同一**・同じ呼び出しの中の値は後で変わりうる | [Metrics](../Metrics/Investigation%20Techniques.md) |
+
+## English index
+
+One-line summaries of the topics in the table above (the pages themselves are in Japanese).
+
+| Topic | Summary |
+| --- | --- |
+| [VectorScript to SDK Mapping](VectorScript%20to%20SDK%20Mapping.md) | Which VectorScript (`vs.*`) calls have an ISDK counterpart and which do not. Check it first. |
+| [Parametric Objects](Parametric%20Objects.md) | Plug-in objects (PIO): paths and story bounds, `ResetObject`, parameter names, member types, styles, `doRegen=false`, how to write your own PIO. |
+| [Attributes and Classes](Attributes%20and%20Classes.md) | Making drawing attributes follow the class, saving and restoring defaults, marker pitfalls, `ForEachClass`. |
+| [Symbols](Symbols.md) | Placing symbols reliably, building symbol definitions (call `ResetObject`), sizes on paper, mirrored instances. |
+| [Walls](Walls.md) | Creating walls, heights, `JoinWalls`, caps, updating the 2D view. |
+| [Slabs and Extrudes](Slabs%20and%20Extrudes.md) | Slab components, moving `VWExtrudeObj`, the `ModifySlab` bug (investigation stopped). |
+| [Roof Faces](Roof%20Faces.md) | How to create roof faces (the constructor does not work; use object variables). |
+| [Layers and Stories](Layers%20and%20Stories.md) | Layer order, referenced layers and how to tell them apart, layer elevation, scale, creating stories and levels. |
+| [Layer Objects](Layer%20Objects.md) | Walking and counting the objects in a layer, what the Object Info count means, bounds in mm. |
+| [Viewports](Viewports.md) | Class visibility, 2D regeneration, `UpdateViewport` does not report completion, section viewports, annotations. |
+| [Sheet Layers and Page Layout](Sheet%20Layers%20and%20Page%20Layout.md) | Reading the paper and printable area (unit quirks); the page position cannot be read. |
+| [Level Objects](Level%20Objects.md) | Placing level markers in section viewport annotations (GL, FL, eave height). |
+| [Data Tags](Data%20Tags.md) | Building data tag layouts, the `#…#` expression syntax, elevation formats, placement pitfalls. |
+| [Drawing Labels](Drawing%20Labels.md) | Drawing labels: build the layout from the default text, always set `Title`, drawing numbers, text size on paper. |
+| [Dimensions](Dimensions.md) | Creating linear and chained dimensions, standards, text styles, associations, placing them in annotations. |
+| [Graphic Legends](Graphic%20Legends.md) | Internal structure of graphic legends, where sources and filters are stored, scale (investigation stopped). |
+| [Tagged Data](Tagged%20Data.md) | `TaggedData*` types, read/write quirks, the raw byte layout of helper objects. |
+| [Undo](Undo.md) | Writing your own undo events, events the SDK opens by itself, undo steps from saving, undo across scripts and `DoMenuName`. |
+| [Progress and Diagnostics](Progress%20and%20Diagnostics.md) | Progress dialogs, `DoYield`, exception boundaries; the Vectorworks version cannot be read. |
+| [Layout Dialogs](Layout%20Dialogs.md) | Layout dialogs (`VWDialog`): size, controls, events, modeless palettes (`IExtensionWebPalette`, unverified). |
+| [Timers and Notifications](Timers%20and%20Notifications.md) | No periodic callback in ISDK; calling the SDK from an OS timer, its limits, and what cannot be waited for. |
+| [File and Folder Dialogs](File%20and%20Folder%20Dialogs.md) | OS file and folder pickers: `IFolderChooserDialog`, cancel results, the paths you get back. |
+| [File and Folder Identifiers](File%20and%20Folder%20Identifiers.md) | `IFileIdentifier` / `IFolderIdentifier`: `fbDirectory` is always false, `ExistsOnDisk`, `SetAttributes` per OS. |
+| [TXString](TXString.md) | `TXString` conversions, ambiguous overloads with literals, UTF-8 in and out. |
+| [Plug-in Interop](Plug-in%20Interop.md) | Calling other plug-ins by name: `CallPluginLibrary`, `DoMenuName`, script engines, a C ABI; passing arguments and results. |
+| [Plug-in Modules](Plug-in%20Modules.md) | Modules load only at startup; Windows reloads them; the unknown-developer dialog; hot-swapping by splitting a shell and a payload. |
+| [Preferences](Preferences.md) | Preferences that suppress dialogs (font mapping, autosave backups), and dialogs they cannot suppress. |
+| [Modal State Detection](Modal%20State%20Detection.md) | Detecting that Vectorworks is in its own modal dialog (`[NSApp modalWindow]` on macOS, the main window on Windows). |
+| [Dialogs from Other Processes](Dialogs%20from%20Other%20Processes.md) | Finding, reading and pressing Vectorworks dialogs from another process (Accessibility on macOS, `#32770` windows on Windows). |
+| [Documents](Documents.md) | Opening, creating, saving and closing documents; `CloseDocument()` discards changes without asking. |
+| [Script Execution](Script%20Execution.md) | Running Python / VectorScript from a timer and getting errors back without dialogs; `sys.exit()` hangs Vectorworks. |
+| [PDF Export](PDF%20Export.md) | Exporting sheet layers to PDF without dialogs (`IExportPDF`), its failure modes and side effects. |
+| [Investigation Techniques](Investigation%20Techniques.md) | How to investigate: read values back, measure what was drawn, do not trust setter results; the Windows and macOS SDKs are identical. |
 
 ## 知見を足すときの決まり
 
