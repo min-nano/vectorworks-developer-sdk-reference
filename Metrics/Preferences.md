@@ -128,3 +128,12 @@ issue [#372](https://github.com/min-nano/vectorworks-developer-sdk-reference/iss
 | `reg query HKCU\Software\Nemetschek /s /f Assoc` | `HKCU\Software\Nemetschek\Vectorworks 30`（2025）に `File Associations Ask`=0 と `File Associations Correct`=0（REG_DWORD）。`Vectorworks 31`（2026）には無い。HKLM には無い |
 | `.vwx` の関連付け | 2026（`HKCU\Software\Classes\.vwx` の open の先が `Vectorworks2026.exe`）。2025 を起動した後も変わらない |
 | 2025 を終えた直後に 2026 を起動（3 回） | 関連付けのダイアログは出なかった |
+
+### `VW Backup` を作れない警告（mac・2026-12-11）
+
+VW 2026。保存先のフォルダに `VW Backup` という名前の空のファイルを置き、無題の図面を `vw2026 call save` でそのフォルダへ保存した。
+
+| 自動保存の保存先 | 結果 |
+| --- | --- |
+| 「フォルダを元のファイルと同じ場所に設定」 | 保存の途中に OK だけの警告「バックアップフォルダを作成することができませんでした: …/VW Backup/」。その間の `ping` は 30 秒で時間切れ（終了コード 3）。`dialog press default` の後、`save` は成功を返し、ファイルができた |
+| 「任意の場所に設定:」 | 警告なし。保存でき、コピーは指定したフォルダに入った |
