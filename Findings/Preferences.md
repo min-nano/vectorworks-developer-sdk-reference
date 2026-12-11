@@ -71,9 +71,9 @@
   [実測](../Metrics/Preferences.md#取り消し不可の警告を表示入vw-2026mac-と-windows)）。試したのは「不要情報消去...」・オーガナイザでの
   クラスとレイヤの削除・書類設定の単位の変更で、どれも自身の確認か何も出ないかだった。図形のあるレイヤの削除の確認
   （「〜レイヤを削除しますか?」）は**この設定を切っても出た**（mac）。どの操作の前に出るのかは分かっていない。
-- **2025 と 2026 が両方入った Windows で 2025 を起動すると出る「Vectorworks ファイルの関連付け」は、レジストリに記憶される**
-  （Windows。「このアラートを再表示せずに…」を選んだ後、`HKCU\Software\Nemetschek\Vectorworks 30`（2025）に
-  `File Associations Ask`=0。環境設定の XML には無い。[実測](../Metrics/Preferences.md#ファイルの関連付けのダイアログwindows)）。
+- **2025 と 2026 が両方入った Windows で 2025 を起動すると出る「Vectorworks ファイルの関連付け」は、レジストリに記憶される【推定】**
+  （Windows。「このアラートを再表示せずに…」を以前に選んだ計算機で、`HKCU\Software\Nemetschek\Vectorworks 30`（2025）に
+  `File Associations Ask`=0 があった。選ぶ前後の値は比べていない。環境設定の XML には無い。[実測](../Metrics/Preferences.md#ファイルの関連付けのダイアログwindows)）。
   関連付けが 2026 のままでも 2026 の起動では出なかった（3 回）。2026 側の値は無かった。
 
 ## 環境設定では止められないもの
