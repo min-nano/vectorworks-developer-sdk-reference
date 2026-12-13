@@ -1340,3 +1340,35 @@ Z の差**。平面長のずれは 0。狂っても 2 度目の `ResetObject` �
 - **同じ個体へ値を書き直して描き直す流れで壊れる心配は要らない。** `ResetObject` の回数を絞るのは
   所要のため。
 - **絵を消したい／出したいときに触るのは表示欄。** `AttributesMode` は「どの属性で描くか」の欄。
+
+## ハイブリッド PIO の断面 2D コンポーネント——`Set2DComponentGroup` は**コピー**する
+
+断面ビューポートで「2D コンポーネントを表示」（[Viewports](Viewports.md) の 1059）にしたとき、PIO が
+切断方向ごとに別の 2D 表現を出す仕組み。**出典は旧 Python PIO（配筋。`vs.*` で実装、VW の版は記録なし。
+2025 前後）の開発メモ**で、無印の 2 項目はそこで実機確認されたもの。VW 2026 では確かめ直していない。
+ISDK では `Set2DComponentGroup` / `Get2DComponentGroup` / `AddObjectTo2DComponentGroup` /
+`SetTopPlan2DComponent`（`ISDK.h:3183` 付近）【ヘッダ根拠】。
+
+- **デザインレイヤの平面ビューは、リセットで描いた regen（2D 図形全部）をそのまま表示する。**
+  `Set2DComponentGroup` が成功を返しても、渡したグループは regen から**取り除かれない**ので、
+  断面用の線が平面ビューに漏れる。
+- **`Set2DComponentGroup` は図形をコンポーネント側へコピーする。** 割り当てた後に元のグループを
+  `DelObject` で regen から消しても、断面ビューポートには断面が残る。**割り当ての成否に関わらず
+  元のグループは消す**（平面に漏らさない）。
+- `SetCustomObjectProfileGroup` は**パス図形のスイープ用プロファイル**を設定する口で、この用途には
+  使えない（渡した線は平面の 2D 表示から消えるが、断面のコンポーネントにはならない）【推定】。
+- コンポーネントに渡すグループは**スクリーン平面**の図形で組む（`SetPlanarRef(h, 0)`）【推定】。
+- `component` の値（公式リファレンスの Table - 2D components）: `0` 未設定・`1` Top・`2` Bottom・
+  `3` Top/Bottom Cut・`4` Front・`5` Back・**`6` Front and Back Cut**・`7` Left・`8` Right・
+  **`9` Left and Right Cut**・`10` Top/Plan。前後の切断（紙面＝ローカル X・Z）は 6、左右の切断
+  （紙面＝ローカル Y・Z）は 9。
+- 戻り値は VectorScript では BOOLEAN（成功＝true）、ISDK では `ESetSpecialGroupErrors`
+  （`NoError`＝0 が成功）【ヘッダ根拠】。
+- 前回のリセットで付けたコンポーネントを外すには NULL ハンドル（`vs.Handle(0)`）を渡す【推定】。
+- `SetTopPlan2DComp(h, 0)`（0＝Top、1＝Top and Bottom Cut）で Top/Plan ビューを非断面に固定できる
+  【推定】。
+- **2D コンポーネントはオブジェクトのローカル軸 6 方向にしか持てない。** 斜めの部材は近い軸の
+  表現で近似になる。
+- **同じ切断方向のコンポーネントは、切断の位置に関係なく全部表示される**【推定】。区間ごとに
+  横断面と側面図を用意しても、向きの違う区間を 1 つの PIO に混ぜると両方が出る。旧 PIO は
+  **「1 本の梁は 1 直線（1 オブジェクト）」**で運用していた。
