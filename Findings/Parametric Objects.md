@@ -1000,6 +1000,37 @@ VWParametricObj(target).SetStyle(ref);       // 当たる（styleRef が ref に
 （`StructuralMember`）は**パスがそのまま材の範囲**。垂木などは、パスの始端を**軒先**にし、その位置・
 高さ・バウンド offset を自分で計算する。
 
+### 軸組ツールで垂木を置いたときに書いた欄【推定】
+
+旧 Python PIO「垂木群」は、垂木 1 本ごとに `CreateCustomObject('FramingMember', 0, 0, 0)` で
+原点に作り、`ResetOrientation3D` → `Rotate3D(0, 0, 角度)`（棟の向き）→ `Move3D(x, y, 0)`
+（支持点＝地廻り）で置き、`SetClass` でクラスを当ててから、次の欄を書いて `ResetObject` していた
+（`ResetOrientation3D` / `Rotate3D` / `Move3D` はハンドルを取らず直前に作った図形に効くので、
+間に別の図形を作らない）。欄名・例の値・置き方は、実オブジェクトの VectorScript エクスポートに
+倣ったもの（開発メモ）。**どれも VW 上で確かめた記録が無い**（開発メモ自体が「VW 上で最終確認
+する」としていた）。使うときは、上記
+「[パラメータ名は実機の PIO 登録から採る](#パラメータ名は実機の-pio-登録から採る)」のとおり
+書いたら読み戻して確かめる。
+
+| 欄 | 書いた値 | 意味（開発メモの理解） |
+| --- | --- | --- |
+| `type` / `structuralUse` | `rafter` | 垂木 |
+| `width` / `height` | 断面の幅・成（整数に丸めた文字列） | |
+| `pitch` / `PitchAngle` | 勾配角（度）を `°` 付きの文字列で（例 4 寸なら `21.8014°`）。寸勾配 `s` なら `atan(s/10)` | 両方に同じ値を書いていた。書式が効くかは未確認 |
+| `ControlPoint01X` / `ControlPoint01Y` | 支持点から棟側への水平長 / `0` | 本体の長さ（ローカル +X の制御点） |
+| `overhang` | 支持点から軒先側への水平長 | 軒の出 |
+| `bearinginset` | 例 `52.5` | 支持点の食い込み |
+| `eavestyle` | 例 `vertical` | 軒先（鼻隠し）の形 |
+| `fasciaheight` | 例 `60` | 鼻隠し成 |
+| `verticalReference` | 例 `top` | 高さの基準 |
+| `config` | 例 `SWB` | 部材構成 |
+| `Material` | 例 `Wood` | 材質 |
+| `labelText` | 例 `45×60@455` | ラベル |
+| `2DDisplay` | `solid` / `center` / `width` / `widthcenter` / `none` | 2D の表現（実線 / 中心線 / 幅 / 中心線と幅 / 面なし）。既定 `width`。マージされなかった枝だけにあった |
+
+`pitch` は、構造材ツールでは setter が黙って無視された綴りでもある（上記）。軸組ツールで効くかは
+未確認。
+
 ## 打ち切った調査: 構造材 PIO から「スパン」「部材長」をパラメータで読む
 
 **結論: 構造材 PIO のパラメータ表に部材長にもスパンにも当たるものは 1 件も無く、パラメータから
@@ -1069,6 +1100,23 @@ API は 1 つも無い**（[検索結果の表](../Metrics/Parametric%20Objects.
 4. **同じ 2 本を結合せずに置いた場合と差分を取る**（[Investigation Techniques](Investigation%20Techniques.md)）。
    差が出た `associationKind` の値が自動結合の印。
 5. 併せて構造材の PIO レコードのフィールドを全数ダンプし、結合相手を指す欄が無いかを見る。
+
+## Python PIO のコントロールポイントは `ControlPoint01X` の名前でしか読めない【推定】
+
+プラグインマネージャでコントロールポイント型のパラメータを足すと、編集できる「フィールド名」
+（例 `BaseStart`）とは別に、**ユニバーサル名が `ControlPoint01`・`ControlPoint02`… と作成順に
+自動で振られて固定される**（変更できない）。**座標はユニバーサル名の末尾に `X` / `Y` を付けた
+フィールドを `vs.GetRField` で読む**（`ControlPoint01X` / `ControlPoint01Y`）。付けたフィールド名
+では読めない。
+
+- 番号は作った順で決まるので、**意味のあるコントロールポイント（基準線の両端など）は最初に
+  作る**。
+- 2 点が一致している（未設定）ときの扱いを決めておく（旧 PIO「垂木群」はパスの最初の辺に
+  倒していた）。
+- 出典は旧 Python PIO「垂木群」の開発メモ（2026-07-16）。実機での切り分けの記録は残っていない。
+  組み込みのレベル（横断面）（レガシー）PIO（`Elevation Benchmark`）のパラメータ表にも
+  `ControlPoint01X` …（`__NNA_DO_NOT_CHANGE`）が並ぶ
+  （[Metrics](../Metrics/Level%20Objects.md#elevation-benchmarkレガシー47-欄)）ので、名前の形はこれと整合する。
 
 ## 自作 PIO を足すときの 3 点
 
