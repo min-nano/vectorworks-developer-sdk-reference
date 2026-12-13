@@ -4,11 +4,12 @@ Vectorworks に同梱された Python で `vs.*` のスクリプトを走らせ�
 PIO のリセットスクリプトでも、ブリッジの `run_script`（[Script Execution](Script%20Execution.md)）
 でも同じインタプリタで走る前提で書く。
 
-**出典と確認水準。** 旧 Python PIO（配筋・配筋（単体）・柱の下マーク。VW 2026 で運用し、
+**出典と確認水準。** 旧 Python PIO（配筋・配筋（単体）・柱の下マーク・垂木群。VW 2026 で運用し、
 2026-12 にリポジトリを削除）の開発メモと、その自動更新スクリプト（`main.py`）が実機の不具合を
 避けるために入れていた対処から移した。**切り分けの記録は残っていない**ので、断りの無いものも
 含めてこのページの項目は **【推定】** として扱う（VW 2026 で踏んだら印を外し、記録を
-`Metrics/` に足す）。計測記録のファイルはまだ無い。
+`Metrics/` に足す）。**例外は「実機（VW 2026）で踏んだ」と断った項目**だけで、その記録は
+[Metrics](../Metrics/Embedded%20Python.md) にある。
 
 ## インタプリタは実行のたびに作り直されない——`sys.modules` が残る【推定】
 
@@ -61,6 +62,15 @@ PIO のリセットスクリプトでも、ブリッジの `run_script`（[Scrip
 
 ## PIO のリセットスクリプトで踏んだこと
 
+- **`vs.GetCustomObjectInfo()` は 5 つの値を返す**——`(成否, オブジェクト名, オブジェクトハンドル,
+  レコードハンドル, 壁ハンドル)`。**PIO 自身のハンドルは 3 番目**。4 つで受けると
+  `ValueError: too many values to unpack (expected 4)` で止まる（**実機（VW 2026）で踏んだ**。
+  5 という数と並びは公式スタブと SDK 索引による。[実測](../Metrics/Embedded%20Python.md#getcustomobjectinfo-を-4-値で受けたときの実機の記録)）。
+  VectorScript の `VAR` 引数は Python では戻り値のタプルに並ぶので、数と順は [`SDK Index/VectorScript.md`](../SDK%20Index/VectorScript.md) の Python 欄で確かめる。
+  **自作のモックで数を決め打ちしない**——旧 PIO はモックも 4 値で書いていたため CI をすり抜けた。
+  公式の `vs.py` スタブ（下記「スタブでのテスト」）の署名どおりに返させる。
+- **コントロールポイントの座標は `ControlPoint01X` / `ControlPoint01Y` の名前で読む**【推定】
+  （付けたフィールド名では読めない。[Parametric Objects](Parametric%20Objects.md#python-pio-のコントロールポイントは-controlpoint01x-の名前でしか読めない推定)）。
 - **`vs.GetRField` の数値パラメータは `150.0mm` のような単位付きの文字列で返る**【推定】。
   数値に直すときは単位を落として解釈し、読めなければ既定値に倒す。
 - **`vs.GetPolyPt3D(path, i)` の添字は 0 始まり**【推定】（パスは `vs.GetCustomObjectPath`）。
