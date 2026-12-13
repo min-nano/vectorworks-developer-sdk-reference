@@ -1344,8 +1344,8 @@ Z の差**。平面長のずれは 0。狂っても 2 度目の `ResetObject` �
 ## ハイブリッド PIO の断面 2D コンポーネント——`Set2DComponentGroup` は**コピー**する
 
 断面ビューポートで「2D コンポーネントを表示」（[Viewports](Viewports.md) の 1059）にしたとき、PIO が
-切断方向ごとに別の 2D 表現を出す仕組み。**出典は旧 Python PIO（配筋。`vs.*` で実装、VW の版は記録なし。
-2025 前後）の開発メモ**で、無印の 2 項目はそこで実機確認されたもの。VW 2026 では確かめ直していない。
+切断方向ごとに別の 2D 表現を出す仕組み。**出典は旧 Python PIO（配筋。`vs.*` で実装）の開発メモ**で、
+無印の 2 項目はそこで VW 2026 の実機で確認されたもの（計測記録は残っていない）。
 ISDK では `Set2DComponentGroup` / `Get2DComponentGroup` / `AddObjectTo2DComponentGroup` /
 `SetTopPlan2DComponent`（`ISDK.h:3183` 付近）【ヘッダ根拠】。
 
