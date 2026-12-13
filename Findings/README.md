@@ -47,7 +47,7 @@
 | ファイル | 結論 | 計測記録 |
 | --- | --- | --- |
 | [VectorScript to SDK Mapping](VectorScript%20to%20SDK%20Mapping.md) | VectorScript（`vs.*`）の名前と ISDK の対応・非対応の一覧。**着手前にまず引く** | — |
-| [Parametric Objects](Parametric%20Objects.md) | PIO 全般——パスとストーリバウンド（`ResetObject` の作り直し・0 長の死角）・パラメータ名と構造材の属性欄・断面（`MemberType`）・スタイル・`doRegen=false` で再生成を半分に・自作 PIO の作法 | [Metrics](../Metrics/Parametric%20Objects.md) |
+| [Parametric Objects](Parametric%20Objects.md) | PIO 全般——パスとストーリバウンド（`ResetObject` の作り直し・0 長の死角）・パラメータ名と構造材の属性欄・断面（`MemberType`）・スタイル・`doRegen=false` で再生成を半分に・自作 PIO の作法・**断面 2D コンポーネント（`Set2DComponentGroup` はコピーするので元を消す）** | [Metrics](../Metrics/Parametric%20Objects.md) |
 | [Attributes and Classes](Attributes%20and%20Classes.md) | 描画属性を「クラスに従わせる」口と費用（書き込みは無料、高いのは PIO の作り直し）・既定の退避と復元・マーカーの有無 / 大きさ / 様式の罠・`ForEachClass` | [Metrics](../Metrics/Attributes%20and%20Classes.md) |
 | [Symbols](Symbols.md) | シンボル配置の 2 つの作法（レイヤへ入れ直す・非 nil を成功と見ない）・高さ合わせ・**定義を組み立てる**（中身を入れたら `ResetObject`）・用紙基準の大きさ・インスタンスの反転（負の倍率） | [Metrics](../Metrics/Symbols.md) |
 | [Walls](Walls.md) | 壁の生成・高さ・結合（`JoinWalls`）・キャップ・2D 表現の更新 | — |
@@ -77,6 +77,7 @@
 | [Dialogs from Other Processes](Dialogs%20from%20Other%20Processes.md) | **ダイアログを別のプロセスから見つけ、読み、押す**（CLI の `dialog list` / `dialog press` の土台）。mac は `AXModal` が目印で許可は責任プロセスで数える。Windows は可視のボタンを持つ `#32770` で `BM_CLICK`、低い整合性レベルからは読めるが押せない。どちらも「押せた」の答えは当てにならず、重なったら上だけを押す | — |
 | [Documents](Documents.md) | 図面を開く・作る・保存・閉じる。テンプレートは `.sta` を `OpenDocumentPath` で開く・**`CloseDocument()` は確認なしに捨て、戻り値は当てにならない**・未保存の変更は読めない・上書き保存のダイアログの事前判定（mac / Windows） | [Metrics](../Metrics/Documents.md) |
 | [Script Execution](Script%20Execution.md) | 任意の Python / VectorScript を刻みから走らせて失敗を受け取る。**Python は包み（base64 ＋ `compile` / `exec` ＋ JSON）でダイアログなしに行番号まで取れる**・**VectorScript の行と理由は `Error Output`（Windows は `ErrorOut.txt`）に書かれる**・`AddVariable` は改行を渡せない・**【危険】包みの無い `sys.exit()` で VW が固まる** | [Metrics](../Metrics/Script%20Execution.md) |
+| [Embedded Python](Embedded%20Python.md) | VW 内蔵の Python の癖（旧 Python PIO から移した。すべて【推定】）。**`sys.modules` が実行をまたいで残る**・**`sys.executable` が VW 本体を指し、子プロセスにすると VW が二重に起動する**・CA 証明書が無い・pip が走らない・Python Externals の場所・`GetRField` は単位付き文字列 | — |
 | [PDF Export](PDF%20Export.md) | シートレイヤをダイアログなしに PDF へ書き出す（`IExportPDF`）。**シートは名前で指定**・1 つの PDF に何枚でも・GUI の書き出しと画素まで同じ・**失敗しても成功を返す場面がある（無いフォルダ）**・パブリッシュのセットは作れない・**埋め込む書体は計算機次第（可変フォントで ToUnicode が崩れる）**・**【訂正】シートの数だけ「画面移動」の取り消しの段が残る（自分のイベントで囲んで捨てれば残らない）**・**古いビューポート・ワークシートを更新する（取り消しの段にならず、取り消しでも戻らない）** | [Metrics](../Metrics/PDF%20Export.md) |
 | [Investigation Techniques](Investigation%20Techniques.md) | 調査の作法。読み戻す・描かれた図形を測る・正解と差分を取る・setter の戻り値を信用しない・`APP_API_*` は呼べない・**Windows 版 SDK は mac 版と同一**・同じ呼び出しの中の値は後で変わりうる | [Metrics](../Metrics/Investigation%20Techniques.md) |
 
@@ -87,7 +88,7 @@ One-line summaries of the topics in the table above (the pages themselves are in
 | Topic | Summary |
 | --- | --- |
 | [VectorScript to SDK Mapping](VectorScript%20to%20SDK%20Mapping.md) | Which VectorScript (`vs.*`) calls have an ISDK counterpart and which do not. Check it first. |
-| [Parametric Objects](Parametric%20Objects.md) | Plug-in objects (PIO): paths and story bounds, `ResetObject`, parameter names, member types, styles, `doRegen=false`, how to write your own PIO. |
+| [Parametric Objects](Parametric%20Objects.md) | Plug-in objects (PIO): paths and story bounds, `ResetObject`, parameter names, member types, styles, `doRegen=false`, how to write your own PIO, section-view 2D components. |
 | [Attributes and Classes](Attributes%20and%20Classes.md) | Making drawing attributes follow the class, saving and restoring defaults, marker pitfalls, `ForEachClass`. |
 | [Symbols](Symbols.md) | Placing symbols reliably, building symbol definitions (call `ResetObject`), sizes on paper, mirrored instances. |
 | [Walls](Walls.md) | Creating walls, heights, `JoinWalls`, caps, updating the 2D view. |
@@ -117,6 +118,7 @@ One-line summaries of the topics in the table above (the pages themselves are in
 | [Dialogs from Other Processes](Dialogs%20from%20Other%20Processes.md) | Finding, reading and pressing Vectorworks dialogs from another process (Accessibility on macOS, `#32770` windows on Windows). |
 | [Documents](Documents.md) | Opening, creating, saving and closing documents; `CloseDocument()` discards changes without asking. |
 | [Script Execution](Script%20Execution.md) | Running Python / VectorScript from a timer and getting errors back without dialogs; `sys.exit()` hangs Vectorworks. |
+| [Embedded Python](Embedded%20Python.md) | Quirks of the Python bundled with Vectorworks: modules stay loaded between runs, `sys.executable` points to Vectorworks itself, missing CA certificates, the Python Externals folder (all unverified, carried over from old Python plug-ins). |
 | [PDF Export](PDF%20Export.md) | Exporting sheet layers to PDF without dialogs (`IExportPDF`), its failure modes and side effects. |
 | [Investigation Techniques](Investigation%20Techniques.md) | How to investigate: read values back, measure what was drawn, do not trust setter results; the Windows and macOS SDKs are identical. |
 
