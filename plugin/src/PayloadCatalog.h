@@ -89,6 +89,13 @@ namespace vwprobe
 				return groups.empty() && probes.empty();
 			}
 
+			// 見出しの鍵（`build=`）を読めたか。**プローブが 0 件のビルドのカタログは
+			// `empty()` でも見出しは持つ**ので、「読めたか」はこちらで判定する（#375）。
+			bool hasHeader() const
+			{
+				return !buildId.empty();
+			}
+
 			const Group* groupOf(const std::string& id) const
 			{
 				for (const Group& group : groups)

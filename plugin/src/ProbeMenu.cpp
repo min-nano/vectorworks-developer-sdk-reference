@@ -88,12 +88,16 @@ namespace vwprobe
 		// **素性は 2 つある。** 殻（Vectorworks が起動時に読み込んだこのモジュール）と、
 		// 本体（メニューを開くたびに読み直す外部モジュール）。入れ替えで日常的に動くのは
 		// 本体だけなので、2 つ並べないと「何が新しくなったのか」が分からない。
-		// どちらもビルド ID を出す——更新の新旧を比べるのがこれで、「更新されない」を
-		// 追うときに最初に見たい値になる（Update.h）。
+		// 本体はビルド ID を出す——更新の新旧を比べるのがこれで、「更新されない」を
+		// 追うときに最初に見たい値になる（Update.h）。殻は**殻の ID** を出す——本体だけの
+		// 入れ替えでは殻は替わらないので、殻に焼いたビルド ID は「殻をコンパイルした
+		// ビルド」の古い値のまま残る。比べる相手（`vw2026` の記録・マニフェストの
+		// `live.shell`・カタログの `shell=`）はどれも殻の ID なので、同じ種類の値を出す
+		// （ビルド ID を出していた頃、それを殻の ID と取り違えた。#375）。
 		std::string shellStamp()
 		{
 			return text::StampLine("殻", VW_BUILD_BRANCH, VW_BUILD_VERSION, VW_BUILD_TIME,
-								   VW_BUILD_ID);
+								   VW_SHELL_ID, "殻ID");
 		}
 
 		std::string payloadStamp(const Payload& payload)
@@ -106,11 +110,20 @@ namespace vwprobe
 
 		// カタログの見出し（メニューを開いた時点で言えるのはここまで——**本体はまだ
 		// 1 つも読み込んでいない**）。
+		//
+		// 「読めていない」と「プローブが 0 件」を分ける。プローブの無いビルド
+		// （`probes/runtime/` が README だけのとき。正常な状態）のカタログは群の行も
+		// プローブの行も持たないが、見出しの鍵（`build=` ほか）は持っている。以前は
+		// 行の有無だけで判定していて、0 件のカタログを「読めていません」と出していた（#375）。
 		std::string catalogStamp(const catalog::Catalog& cat)
 		{
-			if (cat.empty())
+			if (!cat.hasHeader() && cat.empty())
 				return "カタログ: 読めていません";
-			return text::StampLine("カタログ", cat.branch, cat.commit, cat.buildTime, cat.buildId);
+			std::string line =
+				text::StampLine("カタログ", cat.branch, cat.commit, cat.buildTime, cat.buildId);
+			if (cat.probes.empty())
+				line += " プローブなし";
+			return line;
 		}
 
 		// -------------------------------------------------------------------

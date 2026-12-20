@@ -76,11 +76,18 @@ namespace vwprobe
 			return iso.substr(5, 5) + " " + iso.substr(11, 5);
 		}
 
-		// 素性の 1 行。`<見出し>: <ブランチ> <コミット> id=<ビルドID> (<時刻>)`
+		// 素性の 1 行。`<見出し>: <ブランチ> <コミット> <idLabel>=<ID> (<時刻>)`
 		// 空の項目は詰めて出さない（「殻: 　 id=…」のような隙間を作らない）。
+		//
+		// `idLabel` は ID の種類を示す。本体とカタログは**ビルド ID**（`id`）、殻は
+		// **殻の ID**（`殻ID`）を出す（ProbeMenu.cpp の shellStamp）。殻にもビルド ID は
+		// 焼き込まれているが、それは「殻をコンパイルしたビルド」の値で、本体だけの入れ替えでは
+		// 変わらない。それを `vw2026` の記録やマニフェストの `live.shell`（殻の ID）と
+		// 見比べて「食い違っている」と読み違えた（#375）ので、殻の行には比べる相手と同じ
+		// 種類の値を出す。
 		inline std::string StampLine(const std::string& label, const std::string& branch,
 									 const std::string& commit, const std::string& buildTime,
-									 const std::string& buildId)
+									 const std::string& id, const std::string& idLabel = "id")
 		{
 			std::string line = label + ":";
 			const auto add = [&line](const std::string& part)
@@ -90,7 +97,7 @@ namespace vwprobe
 			};
 			add(Ellipsize(branch, kBranchChars));
 			add(commit);
-			add(buildId.empty() ? std::string() : "id=" + buildId);
+			add(id.empty() ? std::string() : idLabel + "=" + id);
 			add(buildTime.empty() ? std::string() : "(" + ShortTime(buildTime) + ")");
 			return line;
 		}

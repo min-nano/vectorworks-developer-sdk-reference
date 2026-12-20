@@ -75,6 +75,9 @@ int main()
 			"殻: claude/probe-auto-upd… 68c14dc id=592b5b938687 (09-03 22:24)", "殻の行");
 	// 空の項目は詰める（「本体: 　 id=」のような隙間を作らない）。
 	checkEq(StampLine("本体", "", "", "", "abc"), "本体: id=abc", "空の項目は出さない");
+	// 殻の行は殻の ID を出す（#375。ビルド ID と取り違えないよう見出しを変える）。
+	checkEq(StampLine("殻", "main", "83c3029", "2026-12-06T09:52:00Z", "db61a2141891", "殻ID"),
+			"殻: main 83c3029 殻ID=db61a2141891 (12-06 09:52)", "殻の行は殻の ID");
 
 	// **横幅の歯止め。** 素性の行が伸びれば、ダイアログはその 1 行に合わせて横へ伸びる
 	// （プルダウンの幅は ProbeMenu.cpp の kPopupWidthChars = 52 標準文字）。ここは
@@ -83,6 +86,9 @@ int main()
 	checkAtMost(StampLine("殻", "claude/probe-auto-update-workflow-2r7a8d", "68c14dc",
 						  "2026-09-03T22:24:03Z", "592b5b938687"),
 				64, "素性の行の長さ（半角換算でプルダウン幅に収まること）");
+	checkAtMost(StampLine("殻", "claude/probe-auto-update-workflow-2r7a8d", "68c14dc",
+						  "2026-09-03T22:24:03Z", "592b5b938687", "殻ID"),
+				64, "殻の行の長さ（殻ID の見出しでも収まること）");
 
 	// --- 一括実行の行 --------------------------------------------------------
 	checkEq(BatchSummaryLine(7, 5, 1, 1), "一括実行: 7 件中 成功 5 / 失敗 1 / 走らず 1",

@@ -160,7 +160,21 @@ int main()
 	{
 		const Catalog cat = Parse("# コメントだけ\n\n");
 		checkTrue(cat.empty(), "空のカタログ");
+		checkTrue(!cat.hasHeader(), "見出しも無い");
 		checkEq(cat.skippedLines, size_t(0), "コメントと空行は数えない");
+	}
+
+	// --- プローブが 0 件のビルド（#375）---------------------------------------
+	// probes/runtime/ が README だけのビルドのカタログ。群の行もプローブの行も無いが、
+	// 見出しは読める——「読めていない」と区別できること。
+	{
+		const Catalog cat = Parse("# VwSdkProbes probe catalog\nversion=1\nbuild=0c7d6f401776\n"
+								  "shell=db61a2141891\nbranch=main\ncommit=7b5a906\n"
+								  "built=2026-12-08T08:34:58Z\nprobes=(empty)\n");
+		checkTrue(cat.empty(), "プローブ 0 件のカタログは empty()");
+		checkTrue(cat.hasHeader(), "見出しは読めている");
+		checkEq(cat.shellId, "db61a2141891", "殻の ID");
+		checkEq(cat.skippedLines, size_t(0), "読めない行は無い");
 	}
 
 	if (gFailures > 0)
