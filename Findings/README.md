@@ -61,6 +61,7 @@
 | [Data Tags](Data%20Tags.md) | データタグのタグレイアウトの組み立て・**`#…#` 式の文法**（連結 / 修飾子 / 条件式）・高さの綴り（末尾 G/L/S）と連動する注記・配置の落とし穴・**【訂正】`#thsep#` は修飾子の後ろでだけ効く**・**【訂正】`#StartElevation#` / `#EndElevation#` は「常に 0」ではない** | [Metrics](../Metrics/Data%20Tags.md) |
 | [Drawing Labels](Drawing%20Labels.md) | 図面ラベル。レイアウトは既定テキストの複製で組む・**`Title` は必ず自分で書く**（空だと文字を描かず VP の 1032 を消す）・図番の重複・文字の大きさは紙の上の mm | [Metrics](../Metrics/Drawing%20Labels.md) |
 | [Dimensions](Dimensions.md) | 寸法の作り方（`CreateLinearDimension`）・規格・文字スタイル（大きさは引き直しで反映）・連続寸法・関連付け（解く段）・注釈への置き方 | [Metrics](../Metrics/Dimensions.md) |
+| [General Notes](General%20Notes.md) | 一般注記（番号付きの注記のリスト）を `vs.*` で読み書きする。**本文はプロファイルグループの中の基準点に付くレコード `NNA_GeneralNotes`**・幅とインデントは作成と別の実行で書く・図面の全部を探す条件 | [Metrics](../Metrics/General%20Notes.md) |
 | [Graphic Legends](Graphic%20Legends.md) | グラフィック凡例の内部構造・ソース定義とフィルタの保存先・縮率（打ち切り） | [Metrics](../Metrics/Graphic%20Legends.md) |
 | [Tagged Data](Tagged%20Data.md) | タグ付きデータ（`TaggedData*`）の型・読み書きの癖・補助オブジェクトの生バイト構造 | [Metrics](../Metrics/Tagged%20Data.md) |
 | [Undo](Undo.md) | 自前の undo イベントの作法・SDK が勝手に開くイベント・保存が積む段・スクリプト / `DoMenuName` 経由の取り消し・レイヤの直接削除・**【訂正】自分のイベントで作った階・レベル種別・レベルテンプレート・クラスは取り消しで消える** | [Metrics](../Metrics/Undo.md) |
@@ -102,6 +103,7 @@ One-line summaries of the topics in the table above (the pages themselves are in
 | [Data Tags](Data%20Tags.md) | Building data tag layouts, the `#…#` expression syntax, elevation formats, placement pitfalls. |
 | [Drawing Labels](Drawing%20Labels.md) | Drawing labels: build the layout from the default text, always set `Title`, drawing numbers, text size on paper. |
 | [Dimensions](Dimensions.md) | Creating linear and chained dimensions, standards, text styles, associations, placing them in annotations. |
+| [General Notes](General%20Notes.md) | Reading and writing General Notes objects from `vs.*`: where the note text lives, how to replace it, parameters and pitfalls. |
 | [Graphic Legends](Graphic%20Legends.md) | Internal structure of graphic legends, where sources and filters are stored, scale (investigation stopped). |
 | [Tagged Data](Tagged%20Data.md) | `TaggedData*` types, read/write quirks, the raw byte layout of helper objects. |
 | [Undo](Undo.md) | Writing your own undo events, events the SDK opens by itself, undo steps from saving, undo across scripts and `DoMenuName`. |
