@@ -21,7 +21,7 @@ VW 2026 の macOS（Apple Silicon）と Windows（ARM64 の VM）で確認。手
 | VectorScript の失敗はダイアログになるか | **なるものとならないものがある。** 構文エラー・無い手続き・配列の範囲外はモーダルの「スクリプトエラー」ダイアログ、整数の 0 除算・NIL のハンドルはダイアログ無しで黙って続く |
 | VectorScript の失敗の行と理由を受け取れるか | **受け取れる——ユーザーフォルダの `Error Output`（Windows は `ErrorOut.txt`）に毎回書かれる**（ダイアログが出る場合も出ない場合も）。戻り値・`CompileScript` の出力引数には来ない |
 | ダイアログを抑える口があるか | **無い。** `ExecuteScript` に引数は無く、program variable・`kKludge*` にも見当たらない【ヘッダ根拠】。出たダイアログは、同じプロセスの刻み（共通モードのタイマー）から押せる |
-| `vs.*` の失敗した呼び出しを特定できるか | **できる——呼び出しの直後に `vs.FndError()` を読む**（下記「[`vs.FndError()`](#vsfnderror-で失敗した呼び出しを特定する)」）。`Error Output` は実行の終わりに書かれ、行番号も無い |
+| `vs.*` の失敗した呼び出しを特定できるか | **できる——呼び出しの直後に `vs.FndError()` を読む**（下記「[`vs.FndError()`](#vsfnderror-で失敗した呼び出しを特定する)」）。`Error Output` は遅れてまとめて書かれ、行番号も無い |
 | `vs.*` が触る図面 | **SDK のアクティブな図面**（`SwitchToOpenFile` で切り替えたもの）。裏の図面へは届かない——対象の図面へ切り替えてから走らせる（下記「[対象の図面](#対象の図面)」） |
 | 包みの無い `sys.exit()` | **【危険】Vectorworks が使えなくなる**——mac では固まり（CPU 100% のまま戻らず、強制終了が要った）、Windows では数秒でプロセスごと落ちる。どちらも未保存の変更は失われる。包みで `SystemExit` を捕まえること |
 
@@ -83,8 +83,8 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
 
 ### `vs.FndError()` で失敗した呼び出しを特定する
 
-（[issue #381](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/381)。mac の VW 2026 と 2025 で確認。
-Windows は未確認。[実測](../Metrics/Script%20Execution.md#vsfnderror-と-error-output-の書かれる時点fe)）
+（[issue #381](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/381)。mac の VW 2026・2025 と
+Windows の VW 2026 で確認。Windows の 2025 は未確認。[実測](../Metrics/Script%20Execution.md#vsfnderror-と-error-output-の書かれる時点fe)）
 
 - **`vs.FndError()` は、`vs.*` の失敗の後に `True` を返し、読むと `False` に戻る。** 途中で別の呼び出しが成功しても、読むまで
   `True` のまま。だから**失敗した呼び出しを特定するには、呼び出しのたびに読む**。次の実行には持ち越さない。
@@ -92,8 +92,9 @@ Windows は未確認。[実測](../Metrics/Script%20Execution.md#vsfnderror-と-
 - **`vs` の関数を包んで呼び出しのたびに読めば、失敗した行と関数名が分かる。** `sys.modules['vs']` を、包んだ関数を持つ
   モジュールに実行の間だけ差し替えると、`import vs`・`from vs import *` のどちらも包みを通る。矩形 5,000 個の所要は
   包みの有無で変わらなかった。
-- **`Error Output` では特定できない。** 最初の失敗でファイルが空になり、文面はその実行の失敗の分が**実行の終わりにまとめて**
-  書かれる（1 回の実行の失敗は全部、起きた順に残る）。1 回の失敗で文面が複数並ぶ関数もある（`vs.GetBBox` に NIL）。
+- **`Error Output` では特定できない。** 最初の失敗でファイルが空になり、文面はその実行の失敗の分が**遅れてまとめて**
+  書かれる（1 回の実行の失敗は全部、起きた順に残る）。mac では実行の終わりだけ、Windows では 512 バイトたまるごとと
+  実行の終わりだった。1 回の失敗で文面が複数並ぶ関数もある（`vs.GetBBox` に NIL）。
 - **Vectorworks が失敗と見なさない誤りは、`FndError` にも `Error Output` にも出ない**: 存在しない欄・レコードへの
   `vs.SetRField`、数値の欄への数値でない文字列（0 になる）、未作成のクラス・レイヤの名前（作られる）、
   存在しないハッチの `vs.SetVectorFill`（戻り値だけが `False`）、余分な引数。値を読み戻して確かめる。

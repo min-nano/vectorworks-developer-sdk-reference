@@ -2362,6 +2362,10 @@ true / false で 1 文字も違わなかった**（6 通り × 2）。
 
 `Width` だけの場合は、前後に `ResetObject` を入れても入れなくても同じだった。
 
+Windows（同日、Windows 11 ARM64 の仮想マシン、VW 2026、`cli` の `893f609`）でも同じ: `Width` を 2000 にした実行の中の外形の幅は
+910、次の実行で 2014。作成した実行の中で `Width` だけを書くと次の実行で 896、`OverallWidth` に 1650 を書くと 1650 が残る。
+`Door` の `DoorWidth` も残った。
+
 ## 構造材 PIO の子が消えた件を表示欄と属性モード（`AttributesMode`）で切り分けた（#166）
 
 「同じ構造材へ `AttributesMode` を 0 → 1 → 2 → 3 と書き換えて毎回 `ResetObject` を呼ぶと

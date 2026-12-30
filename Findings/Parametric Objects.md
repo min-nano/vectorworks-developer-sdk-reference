@@ -825,8 +825,8 @@ gSDK->ResetObject(h);                         // ここで 1 回だけ描く
 
 ## Python のスクリプトの中で変えた PIO の形は、その実行が終わってから反映される
 
-（[issue #382](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/382)。mac の VW 2026 の `Window` で確認。
-Windows は未確認。[実測](../Metrics/Parametric%20Objects.md#python-のスクリプトの中で変えた-pio-の反映の時点382)）
+（[issue #382](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/382)。mac と Windows の VW 2026 の
+`Window` で確認。[実測](../Metrics/Parametric%20Objects.md#python-のスクリプトの中で変えた-pio-の反映の時点382)）
 
 - **`vs.SetRField` → `vs.ResetObject` の後でも、同じ実行の中の `vs.GetBBox` は変更前の外形を返す**（作成した直後は幅 0）。
   `ResetObject` の繰り返し・`vs.ReDraw`・他の図形の作成では変わらない。**次の実行では新しい外形になる。**

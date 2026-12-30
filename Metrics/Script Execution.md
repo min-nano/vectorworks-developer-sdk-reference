@@ -349,6 +349,14 @@ BCGCBPRO3610u143+0x6E794, VCRUNTIME140+0x4C3A, … mfc140u（+0x9CA150 ほか）
 `((0.0, 1e+100), (1e+100, 0.0))`）。`MoveTo((0,0),1,2,3)`・`Rect('a','b','c','d')`・存在しない関数・`GetBBox(NIL)`・
 `HMove(NIL)` は 0 のまま。
 
+Windows（2026-12-30、Windows 11 ARM64 の仮想マシン、VW 2026、`cli` の `893f609`、Python 3.9.2）:
+
+- `FndError`（3 回実行）: 失敗の後に True、読むまで True のまま、読むと False、次の実行の始めは False、コールバックの中の
+  失敗は戻った後に True、成功だけなら False。
+- ファイルは `%APPDATA%\Nemetschek\Vectorworks\2026\ErrorOut.txt`。最初の失敗で 0 バイトになる。同じ失敗を 60 回起こした
+  実行の途中の大きさは、16 回目で 512、31 回目で 1024、46 回目で 1536 バイト。残りは実行の後に書かれていた。
+- 矩形 5,000 個のループ: 包みなし 981・409・427 ms、毎回 `FndError` を読む版 401・431・575 ms。
+
 ## SDK の宣言（`ci-debug`）
 
 - `IPythonScriptEngine.h` / `IVectorScriptEngine.h` の全文（`sdk-ls`）: どの宣言にも説明文は無い。
