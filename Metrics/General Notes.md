@@ -78,6 +78,36 @@ vs.ResetObject(h)
 | `(INVIEWPORT & (PON='General Notes'))` | 43 | シンボル定義 |
 | `(INSYMBOL & INVIEWPORT & (PON='General Notes'))` | 44 | なし |
 
+この表の図面では、シンボルを 1 個だけ配置していた。
+
+### 配置の数と `INSYMBOL`
+
+別の新規の図面（2026）。一般注記を入れた定義: SymA（未配置）・SymB（2 個配置）・SymC（フォルダ OuterF / InnerF の中、未配置）・
+SymD（グループの中、未配置）。SymE は中に SymA を配置しただけの定義。ほかにレイヤ直下・グループ・注釈に 1 つずつ。
+
+| 条件 | 出た個体 |
+| --- | --- |
+| `INSYMBOL & INVIEWPORT & (PON=…)` | SymB の中（2 回、同じ UUID）・レイヤ・グループ・注釈 |
+| 同上、SymE と SymC を 1 個ずつ配置した後 | 上に加えて SymA の中・SymC の中 |
+| `INVIEWPORT & (PON=…)` | レイヤ・グループ・注釈（配置を足した後も同じ） |
+
+- `vs.FSymDef` と `vs.NextSymDef`（`vs.NextObj` も同じ）: SymA・SymB・SymD・SymE（型 16）・OuterF（型 92）。
+- `vs.FInFolder(OuterF)`: InnerF（型 92）。`vs.FInFolder(InnerF)`: SymC（型 16）。
+- `vs.BuildResourceList(16, 0, '')`: 5 件（SymA〜SymE）。添え字は 1 から。0 と 6 は空文字列。
+- `vs.FInSymDef` からたどって SymA〜SymD の中の 4 個すべてに届いた。SymE の中は型 15 だけ。
+- 四角形を作り、上の読み取りを挟んでから取り消すと四角形が消えた（読み取りは取り消しの段を足さない）。
+- 個体を (1000·i, 100·i) ずらすと、定義の中の個体の `GetSymLoc` もその値だった。
+- 2025 も、列挙の 3 つ（`NextSymDef`・`FInFolder`・`BuildResourceList`）は同じ出力。
+
+## 単位と幅（2025）
+
+| 図面 | 書いた値 | 結果 |
+| --- | --- | --- |
+| m、シート（1:1） | 幅 0.18、本文 3.5 | 本文の右端 0.18、`Body Font Size` は 3.5 |
+| m、1:100 | 幅 18、本文 3.5 × 100 | 本文の右端 18、1 行の高さ 0.525 m（紙の 5.25 mm。mm の図面と同じ） |
+| mm、1:100 | 幅 18000、インデント 800 | そのまま読める |
+| mm、1:100 | 幅 100 | 651.66 に広がる |
+
 親の型の並び: レイヤ直下 31→32、グループの中 11→31→32、シンボル定義 16→54、注釈 11（`GetVPGroup(vp, 2)` と一致）。
 
 ## 取り消し
