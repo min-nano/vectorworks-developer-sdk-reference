@@ -83,8 +83,8 @@ print('RESULT ' + json.dumps(res, ensure_ascii=False))
 
 ### `vs.FndError()` で失敗した呼び出しを特定する
 
-（[issue #381](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/381)。mac の VW 2026・2025 と
-Windows の VW 2026 で確認。Windows の 2025 は未確認。[実測](../Metrics/Script%20Execution.md#vsfnderror-と-error-output-の書かれる時点fe)）
+（[issue #381](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/381)。mac と Windows の VW 2026・2025 で
+確認。[実測](../Metrics/Script%20Execution.md#vsfnderror-と-error-output-の書かれる時点fe)）
 
 - **`vs.FndError()` は、`vs.*` の失敗の後に `True` を返し、読むと `False` に戻る。** 途中で別の呼び出しが成功しても、読むまで
   `True` のまま。だから**失敗した呼び出しを特定するには、呼び出しのたびに読む**。次の実行には持ち越さない。
