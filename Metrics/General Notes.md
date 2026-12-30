@@ -115,3 +115,24 @@ SymD（グループの中、未配置）。SymE は中に SymA を配置した�
 `run_script` の中の `vs.DoMenuTextByName('Undo', 0)` は 1 回では何も戻さず、同じスクリプトで続けて 2 回呼ぶと
 1 段戻った。その方法で、`Text` だけの書き換え・グループの差し替え・新規作成のどれも、本文と描画が 1 段で戻った。
 読み取りだけの実行を挟んでも同じ。やり直しは、取り消しと同じスクリプトの中でだけ効いた。
+
+## 画面のダイアログ（2026）
+
+個体を選択して `vs.DoMenuTextByName('Edit', 0)`。CLI の `dialog` でボタンを押して調べた（一覧の中身は読めない）。
+
+- 何も変えずに OK: 本文・設定・子の図形は前と同じ。プロファイルグループの中:
+
+  ```
+  型 11 > 型 17、位置 (0,0)、レコード NNA_GeneralNotes
+  Text '二行の\r注記'、__NoteDescrip '二行の'、__UseFirst42 'True'、__LinkToDatabase 'False'、
+  __IsUseReletivePath 'False'、__dbName・__dbUUID・__DBReletivePath ''、
+  __NoteUUID '{734D7F56-C4AC-43AA-A49F-B462283DC01D}'（OK の前は ''）
+  ```
+- レコードを写して並べ替え、1 件足すと、元の 3 件は `__NoteUUID` を保ち、足した分だけ空。もう一度 OK すると、それにも入った。
+- 「すべてを削除」→ OK: 中身が空の型 11。そこへの再書き込みも通った。キャンセル: 変化なし。
+- 開かなかった呼び方: `'Group Navigation Chunk', 1`（「プラグインオブジェクトに対して実行することはできません」）。
+  `'Edit Group'`・`'Edit Plug-in Object'`・`'Edit Object'`・`'Edit PIO'`・`'General Notes'`・`'Group Navigation Items'` は
+  メニューが見つからない。
+- 「追加」のダイアログに文字を入れて足す操作は、していない。
+
+インデントの下限（1:1）: `NumbersPreSuf`（括弧付き）2.5 mm で約 4.07、`Numbers` 2.5 mm で約 2.29、`Numbers` 5 mm で約 4.58。
