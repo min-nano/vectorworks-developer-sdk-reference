@@ -309,6 +309,55 @@ BCGCBPRO3610u143+0x6E794, VCRUNTIME140+0x4C3A, … mfc140u（+0x9CA150 ほか）
 
 - 次の起動は、ふつうのホーム画面から始まった（復旧の確認などは出なかった）。
 
+## `vs.FndError()` と `Error Output` の書かれる時点（FE）
+
+[issue #381](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/381)。2026-12-30、macOS 26.6.2 の仮想マシン
+（Apple Silicon）、VW 2026 と 2025。プローブではなく、CLI プラグイン（`cli` 0.1.0-alpha.11、`f153050`）の `run_script`
+（上の包みと同じ形で `ScriptContext_RunEx` を呼ぶ）で、自分で開いた新規の図面に走らせた。Python は 2026・2025 とも 3.9.2。
+
+`Error Output` をスクリプトの中から `os.stat` と `open` で読んだ（3 回とも同じ。値は 1 回目）:
+
+| 時点 | 更新時刻（ns） | 大きさ | 中身 |
+| --- | --- | --- | --- |
+| 始め | 1798596490070996435 | 44 | 前の実行の `Error: Handle to text object is not valid.` |
+| `vs.HMove(NIL,1,1)` の後 | 1798596503569071908 | 0 | 空 |
+| `vs.Rect(0,0,0,0)` の後 | 同じ | 0 | 空 |
+| `vs.Rect(0,0,100,100)` の後 | 同じ | 0 | 空 |
+| `vs.CreateCustomObjectN('存在しないPIO',…)` の後 | 同じ | 0 | 空 |
+| 実行の後 | 1798596503570278971 | 140 | 失敗 3 件の文面が順に並ぶ |
+
+成功だけの実行では変わらなかった。`ctypes` の `fflush(NULL)` を呼んでも途中では書かれなかった。
+
+`vs.FndError()` を続けて 2 回読んだ値:
+
+| 直前の呼び出し | 1 回目 | 2 回目 |
+| --- | --- | --- |
+| 実行の始め | False | False |
+| `HMove(NIL)`・大きさ 0 の `Rect`・存在しない PIO・存在しないシンボル・名前の重複・引数不足・廃止された関数・`GetBBox(NIL)` | True | False |
+| 成功した `Rect`・1 回目の `SetName`・`HArea(矩形)`・存在しないハッチの `SetVectorFill` | False | False |
+| 失敗の後に、成功する `Rect`・`GetObject`・`NumObj`・`GetLName` を 1 回または 3 回 | True | False |
+| 失敗を読まずに終えた、次の実行の始め | False | False |
+| コールバックの中で失敗した `ForEachObject` | True | False |
+
+下 3 行と `HMove(NIL)` は 2025 でも同じだった。
+
+`vs` は `module` で `dir` は 3253 個（組み込み関数 2256・Python の関数 982・`int` 8・`type` 3 ほか）。全部の関数を包んだ
+モジュールを `sys.modules['vs']` に置いた実行で、7 件の失敗の行と関数名（関数・ループの中を含む）が全部正しく出た。
+矩形 5,000 個のループ: 包みなし 144・159・136 ms、`FndError` の包み 158・168・139 ms。包みの準備は 4.5〜13.4 ms。
+
+余分な図形: 6 つの失敗した呼び出しの前後で `vs.NumObj` を比べた。`vs.Rect((0,0))` だけが 0 → 1（種類 3、外形
+`((0.0, 1e+100), (1e+100, 0.0))`）。`MoveTo((0,0),1,2,3)`・`Rect('a','b','c','d')`・存在しない関数・`GetBBox(NIL)`・
+`HMove(NIL)` は 0 のまま。
+
+Windows（2026-12-30、Windows 11 ARM64 の仮想マシン、VW 2026、`cli` の `893f609`、Python 3.9.2）:
+
+- `FndError`（3 回実行）: 失敗の後に True、読むまで True のまま、読むと False、次の実行の始めは False、コールバックの中の
+  失敗は戻った後に True、成功だけなら False。
+- ファイルは `%APPDATA%\Nemetschek\Vectorworks\2026\ErrorOut.txt`。最初の失敗で 0 バイトになる。同じ失敗を 60 回起こした
+  実行の途中の大きさは、16 回目で 512、31 回目で 1024、46 回目で 1536 バイト。残りは実行の後に書かれていた。
+- 矩形 5,000 個のループ（`cli` の `f153050`）: 包みなし 371・413・357 ms、毎回 `FndError` を読む版 331・343・374 ms。
+- VW 2025（`cli` の `59d087d`）でも `FndError` の値と、512 バイトごとの書き出し（16・31・46 回目）は同じ。
+
 ## SDK の宣言（`ci-debug`）
 
 - `IPythonScriptEngine.h` / `IVectorScriptEngine.h` の全文（`sdk-ls`）: どの宣言にも説明文は無い。
