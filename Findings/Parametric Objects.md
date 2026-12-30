@@ -823,6 +823,19 @@ gSDK->ResetObject(h);                         // ここで 1 回だけ描く
   （[#245](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/245)。
   [実測](../Metrics/Parametric%20Objects.md#setentitymatrix-で位置と角度を与えた実測)）。
 
+## Python のスクリプトの中で変えた PIO の形は、その実行が終わってから反映される
+
+（[issue #382](https://github.com/min-nano/vectorworks-developer-sdk-reference/issues/382)。mac の VW 2026 の `Window` で確認。
+Windows は未確認。[実測](../Metrics/Parametric%20Objects.md#python-のスクリプトの中で変えた-pio-の反映の時点382)）
+
+- **`vs.SetRField` → `vs.ResetObject` の後でも、同じ実行の中の `vs.GetBBox` は変更前の外形を返す**（作成した直後は幅 0）。
+  `ResetObject` の繰り返し・`vs.ReDraw`・他の図形の作成では変わらない。**次の実行では新しい外形になる。**
+  書いた欄そのものはその場で新しい値が読めるが、連動する欄（`Width` に対する `OverallWidth`）は次の実行まで古い。
+- **【罠】作成した実行の中で `Window` の `Width` だけを書くと、失敗の報告も無く元の幅に戻る。** 同じ実行の中の
+  `vs.GetRField` は書いた値を返すので気付けない。**`OverallWidth` を書けば残る。** 既に図面にある窓なら `Width` だけでも残る。
+  `Door` の `DoorWidth` は、作成した実行の中で書いても残った。
+- スラブの `vs.SetSlabHeight` も、次の実行で反映された。
+
 ## プラグインスタイル
 
 - **当てただけでは何も流れない。** `SetPluginObjectStyle` は関連付けまで。対象を全部置いてから
