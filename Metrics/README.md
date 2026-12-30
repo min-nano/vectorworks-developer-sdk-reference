@@ -53,6 +53,7 @@
 | [Data Tags](Data%20Tags.md) | [Findings](../Findings/Data%20Tags.md) |
 | [Drawing Labels](Drawing%20Labels.md) | [Findings](../Findings/Drawing%20Labels.md) |
 | [Dimensions](Dimensions.md) | [Findings](../Findings/Dimensions.md) |
+| [General Notes](General%20Notes.md) | [Findings](../Findings/General%20Notes.md) |
 | [Graphic Legends](Graphic%20Legends.md) | [Findings](../Findings/Graphic%20Legends.md) |
 | [Tagged Data](Tagged%20Data.md) | [Findings](../Findings/Tagged%20Data.md) |
 | [Undo](Undo.md) | [Findings](../Findings/Undo.md) |
